@@ -23,22 +23,32 @@ if (isFirebaseConfigured) {
 }
 
 /* =========================================================
-   2. CODES PAR DÉFAUT (modifiables depuis l'onglet Sécurité)
+   2. CODES PAR DÉFAUT (modifiables dans l'onglet Codes)
    ========================================================= */
 const DEFAULT_SECURITY = {
   bureauMaster: "EFAM2026",
+  president: "PRES2026",
+  vp: "VP2026",
+  sg: "SG2026",
   tresorier: "TRES2026"
+};
+
+const POSTE_LABELS = {
+  president: "Président",
+  vp: "Vice-Président",
+  sg: "Secrétaire Général",
+  tresorier: "Trésorier"
 };
 
 /* =========================================================
    3. ÉTAT & BASE DE DONNÉES
    ========================================================= */
 let currentUser = null;
-let tresorierUnlocked = false;
+let unlockedPostes = new Set();
 let activeTab = "president";
 let loginRole = "bureau";
 let meetingFilter = "Parents";
-let matchResultFilter = "ALL"; // ALL | V | N | D
+let matchResultFilter = "ALL";
 
 const DEFAULT_DB = {
   security: { ...DEFAULT_SECURITY },
@@ -97,13 +107,10 @@ const DEFAULT_DB = {
 };
 
 let db = JSON.parse(localStorage.getItem("efam_db_v3")) || DEFAULT_DB;
-if (!db.security) db.security = { ...DEFAULT_SECURITY };
+db.security = { ...DEFAULT_SECURITY, ...(db.security || {}) };
 
-function getMasterCode() {
-  return (db.security && db.security.bureauMaster) || DEFAULT_SECURITY.bureauMaster;
-}
-function getTresorierCode() {
-  return (db.security && db.security.tresorier) || DEFAULT_SECURITY.tresorier;
+function getCode(key) {
+  return (db.security && db.security[key]) || DEFAULT_SECURITY[key];
 }
 
 window.togglePwd = function (inputId, btn) {
@@ -113,40 +120,6 @@ window.togglePwd = function (inputId, btn) {
   input.type = isPwd ? "text" : "password";
   if (btn) btn.textContent = isPwd ? "🙈" : "👁";
 };
-
-function enhanceLoginPasswordUI() {
-  const masterInput = document.getElementById("bureauMasterCode");
-  if (masterInput && !masterInput.parentElement.classList.contains("password-wrap")) {
-    const wrap = document.createElement("div");
-    wrap.className = "password-wrap";
-    wrap.style.cssText = "position:relative;display:flex;align-items:center;";
-    masterInput.style.paddingRight = "42px";
-    masterInput.parentNode.insertBefore(wrap, masterInput);
-    wrap.appendChild(masterInput);
-
-    const eye = document.createElement("button");
-    eye.type = "button";
-    eye.textContent = "👁";
-    eye.title = "Afficher / masquer";
-    eye.style.cssText = "position:absolute;right:6px;background:transparent;border:none;font-size:1.1rem;cursor:pointer;padding:4px 6px;";
-    eye.onclick = () => window.togglePwd("bureauMasterCode", eye);
-    wrap.appendChild(eye);
-  }
-
-  // Option B : masquer le choix de domaine sur l'écran de connexion s'il existe encore dans index.html
-  const domSelect = document.getElementById("bureauDomainSelect");
-  const domCode = document.getElementById("bureauDomainCode");
-  if (domSelect) {
-    const label = domSelect.previousElementSibling;
-    domSelect.style.display = "none";
-    if (label && label.tagName === "LABEL") label.style.display = "none";
-  }
-  if (domCode) {
-    const label = domCode.previousElementSibling;
-    domCode.style.display = "none";
-    if (label && label.tagName === "LABEL") label.style.display = "none";
-  }
-}
 
 function setSyncText(text) {
   const el = document.getElementById("syncStatus");
@@ -177,7 +150,7 @@ function syncFromCloud() {
       const val = snap.val();
       if (val && val.payload) {
         db = { ...DEFAULT_DB, ...val.payload };
-        if (!db.security) db.security = { ...DEFAULT_SECURITY };
+        db.security = { ...DEFAULT_SECURITY, ...(db.security || {}) };
         localStorage.setItem("efam_db_v3", JSON.stringify(db));
         setSyncText("● Synchronisé Firebase (temps réel)");
         if (currentUser) renderView();
@@ -201,7 +174,7 @@ document.getElementById("forceSyncBtn").addEventListener("click", () => {
       const val = snap.val();
       if (val && val.payload) {
         db = { ...DEFAULT_DB, ...val.payload };
-        if (!db.security) db.security = { ...DEFAULT_SECURITY };
+        db.security = { ...DEFAULT_SECURITY, ...(db.security || {}) };
         localStorage.setItem("efam_db_v3", JSON.stringify(db));
         setSyncText("● Synchronisé Firebase (manuel)");
         if (currentUser) renderView();
@@ -211,7 +184,7 @@ document.getElementById("forceSyncBtn").addEventListener("click", () => {
 });
 
 /* =========================================================
-   4. CONNEXION (Option B : un seul code Bureau)
+   4. CONNEXION
    ========================================================= */
 document.querySelectorAll(".role-tabs button").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -229,11 +202,11 @@ document.getElementById("loginForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const err = document.getElementById("loginError");
   err.textContent = "";
-  tresorierUnlocked = false;
+  unlockedPostes = new Set();
 
   if (loginRole === "bureau") {
     const master = document.getElementById("bureauMasterCode").value.trim();
-    if (master !== getMasterCode()) {
+    if (master !== getCode("bureauMaster")) {
       err.textContent = "Code d'accès général du Bureau incorrect.";
       return;
     }
@@ -262,7 +235,7 @@ document.getElementById("loginForm").addEventListener("submit", (e) => {
 
 document.getElementById("logoutBtn").addEventListener("click", () => {
   currentUser = null;
-  tresorierUnlocked = false;
+  unlockedPostes.clear();
   document.getElementById("bureauMasterCode").value = "";
   document.getElementById("appShell").classList.add("hidden");
   document.getElementById("loginScreen").classList.remove("hidden");
@@ -272,10 +245,10 @@ function getTabs() {
   if (currentUser.role === "bureau") {
     const pending = (db.contributions || []).filter((c) => c.statut === "En attente").length;
     return [
-      { id: "president", label: "Président (Synthèse)" },
+      { id: "president", label: "Président" },
       { id: "vp", label: "VP (Sport & Santé)" },
-      { id: "sg", label: `SG (Validations${pending ? ` · ${pending}` : ""})` },
-      { id: "tresorier", label: "Trésorier (Finances)" },
+      { id: "sg", label: `SG${pending ? ` · ${pending}` : ""}` },
+      { id: "tresorier", label: "Trésorier" },
       { id: "joueurs", label: "Joueurs" },
       { id: "matchs", label: "Matchs & Perf." },
       { id: "reunions", label: "Réunions & Docs" },
@@ -327,21 +300,35 @@ function matchBadgeClass(resultat) {
 
 function passwordFieldHtml(id, placeholder, extraAttrs = "") {
   return `
-    <div class="password-wrap" style="position:relative;display:flex;align-items:center;">
-      <input type="password" id="${id}" placeholder="${placeholder}" ${extraAttrs} style="width:100%;padding-right:42px;" />
-      <button type="button" onclick="togglePwd('${id}', this)" title="Afficher / masquer"
-        style="position:absolute;right:6px;background:transparent;border:none;font-size:1.1rem;cursor:pointer;padding:4px 6px;">👁</button>
+    <div class="password-wrap">
+      <input type="password" id="${id}" placeholder="${placeholder}" ${extraAttrs} />
+      <button type="button" class="toggle-eye" onclick="togglePwd('${id}', this)" title="Afficher / masquer">👁</button>
     </div>`;
 }
 
-window.unlockTresorier = function () {
-  const code = document.getElementById("unlock_tresorier").value.trim();
-  const err = document.getElementById("unlockErr_tresorier");
-  if (code !== getTresorierCode()) {
-    err.textContent = "Code Trésorier incorrect.";
+function requirePoste(posteKey, renderFn) {
+  if (unlockedPostes.has(posteKey)) return renderFn();
+  const label = POSTE_LABELS[posteKey];
+  return `
+    <div class="lock-box">
+      <h4>Dossier protégé : ${label}</h4>
+      <p>Entrez le code d'accès propre au ${label} pour ouvrir ce dossier.</p>
+      <div class="form-group">
+        ${passwordFieldHtml(`unlock_${posteKey}`, `Code ${label}`)}
+      </div>
+      <button class="btn-primary" type="button" onclick="unlockPoste('${posteKey}')">Déverrouiller ${label}</button>
+      <div id="unlockErr_${posteKey}" class="error-msg"></div>
+    </div>`;
+}
+
+window.unlockPoste = function (posteKey) {
+  const code = document.getElementById(`unlock_${posteKey}`).value.trim();
+  const err = document.getElementById(`unlockErr_${posteKey}`);
+  if (code !== getCode(posteKey)) {
+    err.textContent = `Code ${POSTE_LABELS[posteKey]} incorrect.`;
     return;
   }
-  tresorierUnlocked = true;
+  unlockedPostes.add(posteKey);
   renderView();
 };
 
@@ -349,146 +336,78 @@ function renderView() {
   const box = document.getElementById("viewContainer");
 
   if (activeTab === "president") {
-    const total = db.joueurs.length;
-    const blessesTotal = db.blessures.filter((b) => b.statut !== "Apte").length;
-    const blessesBloques = db.blessures.filter((b) => !b.autorise).length;
-    const presLow = db.joueurs.filter((j) => j.presence < 70);
-    const scolLow = db.joueurs.filter((j) => j.moyenne < 10);
-    const docsKo = db.joueurs.filter((j) => !j.docsOk);
-    const pendingSg = (db.contributions || []).filter((c) => c.statut === "En attente").length;
+    box.innerHTML = requirePoste("president", () => {
+      const total = db.joueurs.length;
+      const blessesTotal = db.blessures.filter((b) => b.statut !== "Apte").length;
+      const blessesBloques = db.blessures.filter((b) => !b.autorise).length;
+      const presLow = db.joueurs.filter((j) => j.presence < 70);
+      const scolLow = db.joueurs.filter((j) => j.moyenne < 10);
+      const docsKo = db.joueurs.filter((j) => !j.docsOk);
+      const pendingSg = (db.contributions || []).filter((c) => c.statut === "En attente").length;
 
-    const cotisPromis = db.cotisations.reduce((s, c) => s + Number(c.promis), 0);
-    const cotisVerse = db.cotisations.reduce((s, c) => s + Number(c.verse), 0);
-    const resteCotis = Math.max(0, cotisPromis - cotisVerse);
-    const donsTotal = db.dons.reduce((s, d) => s + Number(d.valeur), 0);
-    const moyGen = total ? (db.joueurs.reduce((s, j) => s + Number(j.moyenne), 0) / total).toFixed(1) : "0.0";
+      const cotisPromis = db.cotisations.reduce((s, c) => s + Number(c.promis), 0);
+      const cotisVerse = db.cotisations.reduce((s, c) => s + Number(c.verse), 0);
+      const resteCotis = Math.max(0, cotisPromis - cotisVerse);
+      const donsTotal = db.dons.reduce((s, d) => s + Number(d.valeur), 0);
+      const moyGen = total ? (db.joueurs.reduce((s, j) => s + Number(j.moyenne), 0) / total).toFixed(1) : "0.0";
 
-    const v = db.matchs.filter((m) => m.resultat === "V").length;
-    const n = db.matchs.filter((m) => m.resultat === "N").length;
-    const d = db.matchs.filter((m) => m.resultat === "D").length;
+      const v = db.matchs.filter((m) => m.resultat === "V").length;
+      const n = db.matchs.filter((m) => m.resultat === "N").length;
+      const d = db.matchs.filter((m) => m.resultat === "D").length;
 
-    box.innerHTML = `
-      <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">Effectif actif</div><div class="kpi-value">${total}</div></div>
-        <div class="kpi-card danger"><div class="kpi-label">Blessés / Bloqués</div><div class="kpi-value">${blessesTotal} (${blessesBloques})</div></div>
-        <div class="kpi-card gold"><div class="kpi-label">Moyenne scolaire</div><div class="kpi-value">${moyGen}/20</div></div>
-        <div class="kpi-card green"><div class="kpi-label">Encaissé (Cotis. + Dons)</div><div class="kpi-value">${(cotisVerse + donsTotal).toLocaleString()} F</div></div>
-        <div class="kpi-card danger"><div class="kpi-label">Reste à recouvrer</div><div class="kpi-value">${resteCotis.toLocaleString()} F</div></div>
-        <div class="kpi-card"><div class="kpi-label">Bilan matchs (V-N-D)</div><div class="kpi-value">${v} - ${n} - ${d}</div></div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-header"><h3>Pilotage rapide des pôles</h3></div>
-        <div class="sub-tabs" style="flex-wrap:wrap;gap:8px;">
-          <button class="nav-btn" type="button" onclick="switchTab('sg')">SG · ${pendingSg} validation(s) en attente</button>
-          <button class="nav-btn" type="button" onclick="switchTab('vp')">VP · ${blessesBloques} joueur(s) bloqué(s)</button>
-          <button class="nav-btn" type="button" onclick="switchTab('tresorier')">Trésorier · ${resteCotis.toLocaleString()} F restants</button>
-          <button class="nav-btn" type="button" onclick="switchTab('matchs')">Matchs & Perf.</button>
-          <button class="nav-btn" type="button" onclick="switchTab('reunions')">Réunions & Docs</button>
+      return `
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-label">Effectif actif</div><div class="kpi-value">${total}</div></div>
+          <div class="kpi-card danger"><div class="kpi-label">Blessés / Bloqués</div><div class="kpi-value">${blessesTotal} (${blessesBloques})</div></div>
+          <div class="kpi-card gold"><div class="kpi-label">Moyenne scolaire</div><div class="kpi-value">${moyGen}/20</div></div>
+          <div class="kpi-card green"><div class="kpi-label">Encaissé (Cotis. + Dons)</div><div class="kpi-value">${(cotisVerse + donsTotal).toLocaleString()} F</div></div>
+          <div class="kpi-card danger"><div class="kpi-label">Reste à recouvrer</div><div class="kpi-value">${resteCotis.toLocaleString()} F</div></div>
+          <div class="kpi-card"><div class="kpi-label">Bilan matchs (V-N-D)</div><div class="kpi-value">${v} - ${n} - ${d}</div></div>
         </div>
-      </div>
 
-      <div class="panel">
-        <div class="panel-header"><h3>Alertes automatiques du Président</h3></div>
-        <ul class="alert-list">
-          ${pendingSg ? `<li>SG : ${pendingSg} info(s) fondateur(s) en attente de validation</li>` : ""}
-          ${blessesBloques ? `<li>VP Santé : ${blessesBloques} joueur(s) sans autorisation médicale de reprise</li>` : ""}
-          ${presLow.map((j) => `<li>Présence &lt; 70% : ${escapeHtml(j.code)} ${escapeHtml(j.nom)} (${j.presence}%)</li>`).join("")}
-          ${scolLow.map((j) => `<li>Scolaire &lt; 10/20 : ${escapeHtml(j.code)} ${escapeHtml(j.nom)} (${j.moyenne})</li>`).join("")}
-          ${docsKo.map((j) => `<li>Dossier incomplet : ${escapeHtml(j.code)} ${escapeHtml(j.nom)}</li>`).join("")}
-          ${!pendingSg && !blessesBloques && !presLow.length && !scolLow.length && !docsKo.length ? '<li class="ok">Aucune alerte critique. Tout est au vert.</li>' : ""}
-        </ul>
-      </div>
+        <div class="panel">
+          <div class="panel-header"><h3>Pilotage rapide des pôles</h3></div>
+          <div class="sub-tabs" style="flex-wrap:wrap;gap:8px;">
+            <button class="nav-btn" type="button" onclick="switchTab('sg')">SG · ${pendingSg} validation(s)</button>
+            <button class="nav-btn" type="button" onclick="switchTab('vp')">VP · ${blessesBloques} bloqué(s)</button>
+            <button class="nav-btn" type="button" onclick="switchTab('tresorier')">Trésorier · ${resteCotis.toLocaleString()} F</button>
+            <button class="nav-btn" type="button" onclick="switchTab('matchs')">Matchs & Perf.</button>
+            <button class="nav-btn" type="button" onclick="switchTab('reunions')">Réunions & Docs</button>
+          </div>
+        </div>
 
-      <div class="panel">
-        <div class="panel-header"><h3>Objectifs de l'année</h3></div>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Domaine</th><th>Objectif</th><th>Resp.</th><th>Échéance</th><th>Avancement</th><th>Action</th></tr></thead>
-          <tbody>
-            ${db.objectifs.map((o, idx) => `
-              <tr>
-                <td>${escapeHtml(o.domaine)}</td><td>${escapeHtml(o.titre)}</td><td>${escapeHtml(o.responsable)}</td>
-                <td>${escapeHtml(o.echeance)}</td><td><strong>${o.avancement}%</strong></td>
-                <td><button class="btn-sm btn-ok" type="button" onclick="bumpObjectif(${idx})">+10%</button></td>
-              </tr>`).join("")}
-          </tbody>
-        </table></div>
-      </div>`;
-    return;
-  }
+        <div class="panel">
+          <div class="panel-header"><h3>Alertes automatiques du Président</h3></div>
+          <ul class="alert-list">
+            ${pendingSg ? `<li>SG : ${pendingSg} info(s) fondateur(s) en attente de validation</li>` : ""}
+            ${blessesBloques ? `<li>VP Santé : ${blessesBloques} joueur(s) sans autorisation médicale de reprise</li>` : ""}
+            ${presLow.map((j) => `<li>Présence &lt; 70% : ${escapeHtml(j.code)} ${escapeHtml(j.nom)} (${j.presence}%)</li>`).join("")}
+            ${scolLow.map((j) => `<li>Scolaire &lt; 10/20 : ${escapeHtml(j.code)} ${escapeHtml(j.nom)} (${j.moyenne})</li>`).join("")}
+            ${docsKo.map((j) => `<li>Dossier incomplet : ${escapeHtml(j.code)} ${escapeHtml(j.nom)}</li>`).join("")}
+            ${!pendingSg && !blessesBloques && !presLow.length && !scolLow.length && !docsKo.length ? '<li class="ok">Aucune alerte critique. Tout est au vert.</li>' : ""}
+          </ul>
+        </div>
 
-  if (activeTab === "apercu_fondateur") {
-    const total = db.joueurs.length;
-    const blessesEnCours = db.blessures.filter((b) => b.statut !== "Apte");
-    const blessesBloques = blessesEnCours.filter((b) => !b.autorise).length;
-    const moyGen = total
-      ? (db.joueurs.reduce((s, j) => s + Number(j.moyenne), 0) / total).toFixed(1)
-      : "0.0";
-
-    const enCoursMatchs = db.matchs.filter((m) => m.statut === "En cours");
-    const joues = db.matchs.length;
-    const v = db.matchs.filter((m) => m.resultat === "V").length;
-    const n = db.matchs.filter((m) => m.resultat === "N").length;
-    const d = db.matchs.filter((m) => m.resultat === "D").length;
-
-    const cotisVerse = db.cotisations.reduce((s, c) => s + Number(c.verse), 0);
-    const donsTotal = db.dons.reduce((s, dn) => s + Number(dn.valeur), 0);
-
-    box.innerHTML = `
-      <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">Effectif</div><div class="kpi-value">${total}</div></div>
-        <div class="kpi-card danger"><div class="kpi-label">Blessés en cours</div><div class="kpi-value">${blessesEnCours.length} (${blessesBloques} bloq.)</div></div>
-        <div class="kpi-card"><div class="kpi-label">Matchs joués</div><div class="kpi-value">${joues}</div></div>
-        <div class="kpi-card gold"><div class="kpi-label">En cours</div><div class="kpi-value">${enCoursMatchs.length}</div></div>
-        <div class="kpi-card green"><div class="kpi-label">Victoires (V)</div><div class="kpi-value">${v}</div></div>
-        <div class="kpi-card gold"><div class="kpi-label">Nuls (N)</div><div class="kpi-value">${n}</div></div>
-        <div class="kpi-card danger"><div class="kpi-label">Défaites (D)</div><div class="kpi-value">${d}</div></div>
-        <div class="kpi-card green"><div class="kpi-label">Cotisations & Dons</div><div class="kpi-value">${(cotisVerse + donsTotal).toLocaleString()} F</div></div>
-      </div>
-
-      ${enCoursMatchs.length ? `
-      <div class="panel">
-        <div class="panel-header"><h3>Matchs en cours</h3></div>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Date</th><th>Cat.</th><th>Adversaire</th><th>Score</th><th>Statut</th></tr></thead>
-          <tbody>${enCoursMatchs.map((m) => `
-            <tr>
-              <td>${escapeHtml(m.date)}</td><td>${escapeHtml(m.categorie)}</td><td>${escapeHtml(m.adversaire)}</td>
-              <td><strong>${escapeHtml(m.score)}</strong></td><td><span class="badge badge-gold">EN COURS</span></td>
-            </tr>`).join("")}</tbody>
-        </table></div>
-      </div>` : ""}
-
-      <div class="panel">
-        <div class="panel-header"><h3>Blessures & Reprise (lecture)</h3></div>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Joueur</th><th>Blessure</th><th>Lieu</th><th>Retour</th><th>Reprise</th></tr></thead>
-          <tbody>${blessesEnCours.length ? blessesEnCours.map((b) => `
-            <tr>
-              <td>${escapeHtml(b.joueur)}</td><td>${escapeHtml(b.type)}</td><td>${escapeHtml(b.lieu)}</td><td>${escapeHtml(b.retour)}</td>
-              <td><span class="badge ${b.autorise ? "badge-green" : "badge-red"}">${b.autorise ? "APTE" : "BLOQUÉ"}</span></td>
-            </tr>`).join("") : '<tr><td colspan="5">Aucun joueur blessé en cours.</td></tr>'}
-          </tbody>
-        </table></div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-header"><h3>Derniers matchs joués (Moyenne scolaire : ${moyGen}/20)</h3></div>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Date</th><th>Cat.</th><th>Adversaire</th><th>Score</th><th>Rés.</th></tr></thead>
-          <tbody>${db.matchs.map((m) => `
-            <tr>
-              <td>${escapeHtml(m.date)}</td><td>${escapeHtml(m.categorie)}</td><td>${escapeHtml(m.adversaire)}</td>
-              <td><strong>${escapeHtml(m.score)}</strong></td>
-              <td><span class="badge ${matchBadgeClass(m.resultat)}">${escapeHtml(m.resultat)}</span></td>
-            </tr>`).join("")}</tbody>
-        </table></div>
-      </div>`;
+        <div class="panel">
+          <div class="panel-header"><h3>Objectifs de l'année</h3></div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Domaine</th><th>Objectif</th><th>Resp.</th><th>Échéance</th><th>Avancement</th><th>Action</th></tr></thead>
+            <tbody>
+              ${db.objectifs.map((o, idx) => `
+                <tr>
+                  <td>${escapeHtml(o.domaine)}</td><td>${escapeHtml(o.titre)}</td><td>${escapeHtml(o.responsable)}</td>
+                  <td>${escapeHtml(o.echeance)}</td><td><strong>${o.avancement}%</strong></td>
+                  <td><button class="btn-sm btn-ok" type="button" onclick="bumpObjectif(${idx})">+10%</button></td>
+                </tr>`).join("")}
+            </tbody>
+          </table></div>
+        </div>`;
+    });
     return;
   }
 
   if (activeTab === "vp") {
-    box.innerHTML = `
+    box.innerHTML = requirePoste("vp", () => `
       <div class="panel">
         <div class="panel-header"><h3>Blessures & Santé (Autorisation médicale bloquante)</h3></div>
         <form class="inline-form" onsubmit="addBlessure(event)">
@@ -502,12 +421,12 @@ function renderView() {
         </form>
         <div class="table-wrap"><table><thead><tr><th>Joueur</th><th>Blessure</th><th>Lieu</th><th>Coût</th><th>Retour</th><th>Reprise</th></tr></thead>
         <tbody>${db.blessures.map((b) => `<tr><td>${escapeHtml(b.joueur)}</td><td>${escapeHtml(b.type)}</td><td>${escapeHtml(b.lieu)}</td><td>${Number(b.cout).toLocaleString()} F</td><td>${escapeHtml(b.retour)}</td><td><span class="badge ${b.autorise ? "badge-green" : "badge-red"}">${b.autorise ? "APTE" : "BLOQUÉ"}</span></td></tr>`).join("")}</tbody></table></div>
-      </div>`;
+      </div>`);
     return;
   }
 
   if (activeTab === "sg") {
-    box.innerHTML = `
+    box.innerHTML = requirePoste("sg", () => `
       <div class="panel">
         <div class="panel-header"><h3>Validations des infos envoyées par les Fondateurs</h3></div>
         <div class="table-wrap"><table><thead><tr><th>Fondateur</th><th>Type</th><th>Message</th><th>Statut</th><th>Action</th></tr></thead>
@@ -527,26 +446,12 @@ function renderView() {
         <div class="panel-header"><h3>Suivi scolaire (alerte &lt; 10/20)</h3></div>
         <div class="table-wrap"><table><thead><tr><th>Trimestre</th><th>Joueur</th><th>École / Classe</th><th>Moyenne</th><th>Tendance</th></tr></thead>
         <tbody>${db.scolaire.map((s) => `<tr><td>${escapeHtml(s.trimestre)}</td><td>${escapeHtml(s.joueur)}</td><td>${escapeHtml(s.ecole)} (${escapeHtml(s.classe)})</td><td><span class="badge ${s.moyenne < 10 ? "badge-red" : "badge-green"}">${s.moyenne}/20</span></td><td>${escapeHtml(s.tendance)}</td></tr>`).join("")}</tbody></table></div>
-      </div>`;
+      </div>`);
     return;
   }
 
   if (activeTab === "tresorier") {
-    if (!tresorierUnlocked) {
-      box.innerHTML = `
-        <div class="lock-box">
-          <h4>Zone Finances protégée : Trésorier</h4>
-          <p>Entrez le code Trésorier pour consulter ou modifier les cotisations et sponsors.</p>
-          <div class="form-group">
-            ${passwordFieldHtml("unlock_tresorier", "Code Trésorier")}
-          </div>
-          <button class="btn-primary" type="button" onclick="unlockTresorier()">Déverrouiller Trésorier</button>
-          <div id="unlockErr_tresorier" class="error-msg"></div>
-        </div>`;
-      return;
-    }
-
-    box.innerHTML = `
+    box.innerHTML = requirePoste("tresorier", () => `
       <div class="panel">
         <div class="panel-header"><h3>Fondateurs & Cotisations</h3></div>
         <form class="inline-form" onsubmit="addCotisation(event)">
@@ -563,33 +468,90 @@ function renderView() {
         <div class="panel-header"><h3>Sponsors vs Partenaires</h3></div>
         <div class="table-wrap"><table><thead><tr><th>Catégorie</th><th>Nom</th><th>Montant</th><th>Durée</th><th>Échéance</th><th>Visibilité/Appui</th></tr></thead>
         <tbody>${db.sponsors.map((s) => `<tr><td><span class="badge badge-gold">${escapeHtml(s.categorie)}</span></td><td>${escapeHtml(s.nom)}</td><td>${Number(s.montant).toLocaleString()} F</td><td>${escapeHtml(s.duree)}</td><td>${escapeHtml(s.echeance)}</td><td>${escapeHtml(s.visibilite)}</td></tr>`).join("")}</tbody></table></div>
-      </div>`;
+      </div>`);
     return;
   }
 
   if (activeTab === "securite") {
     box.innerHTML = `
       <div class="panel">
-        <div class="panel-header"><h3>Modifier les codes d'accès du Bureau</h3></div>
-        <p style="font-size:0.9rem;color:#555;margin-bottom:12px;">
-          Les nouveaux codes sont enregistrés immédiatement dans Firebase et s'appliquent à toute l'équipe.
+        <div class="panel-header"><h3>Modifier le code d'un poste</h3></div>
+        <p style="font-size:0.88rem;color:#555;margin-bottom:12px;">
+          Chaque membre peut changer son propre code (en saisissant son code actuel). Le code général Bureau peut aussi réinitialiser un code en cas d'oubli.
         </p>
-        <form onsubmit="updateSecurityCodes(event)" style="display:grid;gap:12px;max-width:420px;">
+        <form onsubmit="updatePosteCode(event)" style="display:grid;gap:12px;max-width:440px;">
           <div class="form-group">
-            <label>Code actuel du Bureau (obligatoire pour valider)</label>
-            ${passwordFieldHtml("sec_current_master", "Code Bureau actuel", 'name="currentMaster" required')}
+            <label for="sec_target">Poste / Accès à modifier</label>
+            <select id="sec_target" name="target">
+              <option value="president">Président</option>
+              <option value="vp">Vice-Président</option>
+              <option value="sg">Secrétaire Général</option>
+              <option value="tresorier">Trésorier</option>
+              <option value="bureauMaster">Code général du Bureau</option>
+            </select>
           </div>
           <div class="form-group">
-            <label>Nouveau code général du Bureau (laisser vide si inchangé)</label>
-            ${passwordFieldHtml("sec_new_master", "Nouveau code Bureau", 'name="newMaster"')}
+            <label>Code actuel du poste (ou code général Bureau)</label>
+            ${passwordFieldHtml("sec_old", "Code actuel", 'name="oldCode" required')}
           </div>
           <div class="form-group">
-            <label>Nouveau code Trésorier (laisser vide si inchangé)</label>
-            ${passwordFieldHtml("sec_new_tres", "Nouveau code Trésorier", 'name="newTres"')}
+            <label>Nouveau code</label>
+            ${passwordFieldHtml("sec_new", "Nouveau code (min. 4 caractères)", 'name="newCode" required')}
           </div>
-          <button class="btn-primary" type="submit">Enregistrer les nouveaux codes</button>
-          <div id="secMsg" class="error-msg" style="margin-top:4px;"></div>
+          <button class="btn-primary" type="submit">Enregistrer le nouveau code</button>
+          <div id="secMsg" class="error-msg"></div>
         </form>
+      </div>`;
+    return;
+  }
+
+  if (activeTab === "apercu_fondateur") {
+    const total = db.joueurs.length;
+    const blessesEnCours = db.blessures.filter((b) => b.statut !== "Apte");
+    const blessesBloques = blessesEnCours.filter((b) => !b.autorise).length;
+    const moyGen = total ? (db.joueurs.reduce((s, j) => s + Number(j.moyenne), 0) / total).toFixed(1) : "0.0";
+    const enCoursMatchs = db.matchs.filter((m) => m.statut === "En cours");
+    const joues = db.matchs.length;
+    const v = db.matchs.filter((m) => m.resultat === "V").length;
+    const n = db.matchs.filter((m) => m.resultat === "N").length;
+    const d = db.matchs.filter((m) => m.resultat === "D").length;
+    const cotisVerse = db.cotisations.reduce((s, c) => s + Number(c.verse), 0);
+    const donsTotal = db.dons.reduce((s, dn) => s + Number(dn.valeur), 0);
+
+    box.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">Effectif</div><div class="kpi-value">${total}</div></div>
+        <div class="kpi-card danger"><div class="kpi-label">Blessés en cours</div><div class="kpi-value">${blessesEnCours.length} (${blessesBloques} bloq.)</div></div>
+        <div class="kpi-card"><div class="kpi-label">Matchs joués</div><div class="kpi-value">${joues}</div></div>
+        <div class="kpi-card gold"><div class="kpi-label">En cours</div><div class="kpi-value">${enCoursMatchs.length}</div></div>
+        <div class="kpi-card green"><div class="kpi-label">Victoires (V)</div><div class="kpi-value">${v}</div></div>
+        <div class="kpi-card gold"><div class="kpi-label">Nuls (N)</div><div class="kpi-value">${n}</div></div>
+        <div class="kpi-card danger"><div class="kpi-label">Défaites (D)</div><div class="kpi-value">${d}</div></div>
+        <div class="kpi-card green"><div class="kpi-label">Cotisations & Dons</div><div class="kpi-value">${(cotisVerse + donsTotal).toLocaleString()} F</div></div>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><h3>Blessures & Reprise (lecture)</h3></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Joueur</th><th>Blessure</th><th>Lieu</th><th>Retour</th><th>Reprise</th></tr></thead>
+          <tbody>${blessesEnCours.length ? blessesEnCours.map((b) => `
+            <tr>
+              <td>${escapeHtml(b.joueur)}</td><td>${escapeHtml(b.type)}</td><td>${escapeHtml(b.lieu)}</td><td>${escapeHtml(b.retour)}</td>
+              <td><span class="badge ${b.autorise ? "badge-green" : "badge-red"}">${b.autorise ? "APTE" : "BLOQUÉ"}</span></td>
+            </tr>`).join("") : '<tr><td colspan="5">Aucun joueur blessé en cours.</td></tr>'}
+          </tbody>
+        </table></div>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><h3>Derniers matchs joués (Moyenne scolaire : ${moyGen}/20)</h3></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Date</th><th>Cat.</th><th>Adversaire</th><th>Score</th><th>Rés.</th></tr></thead>
+          <tbody>${db.matchs.map((m) => `
+            <tr>
+              <td>${escapeHtml(m.date)}</td><td>${escapeHtml(m.categorie)}</td><td>${escapeHtml(m.adversaire)}</td>
+              <td><strong>${escapeHtml(m.score)}</strong></td>
+              <td><span class="badge ${matchBadgeClass(m.resultat)}">${escapeHtml(m.resultat)}</span></td>
+            </tr>`).join("")}</tbody>
+        </table></div>
       </div>`;
     return;
   }
@@ -642,10 +604,7 @@ function renderView() {
 
   if (activeTab === "matchs") {
     const canEdit = currentUser.role !== "fondateur";
-    const filteredMatchs = matchResultFilter === "ALL"
-      ? db.matchs
-      : db.matchs.filter((m) => m.resultat === matchResultFilter);
-
+    const filteredMatchs = matchResultFilter === "ALL" ? db.matchs : db.matchs.filter((m) => m.resultat === matchResultFilter);
     box.innerHTML = `
       <div class="panel">
         <div class="panel-header"><h3>Résultats des matchs</h3></div>
@@ -685,26 +644,13 @@ function renderView() {
     box.innerHTML = `
       <div class="panel">
         <div class="panel-header"><h3>Suivi scolaire (lecture)</h3></div>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Trimestre</th><th>Joueur</th><th>École / Classe</th><th>Moyenne</th><th>Tendance</th></tr></thead>
-          <tbody>${db.scolaire.map((s) => `
-            <tr>
-              <td>${escapeHtml(s.trimestre)}</td><td>${escapeHtml(s.joueur)}</td><td>${escapeHtml(s.ecole)} (${escapeHtml(s.classe)})</td>
-              <td><span class="badge ${s.moyenne < 10 ? "badge-red" : "badge-green"}">${s.moyenne}/20</span></td>
-              <td>${escapeHtml(s.tendance)}</td>
-            </tr>`).join("")}</tbody>
-        </table></div>
+        <div class="table-wrap"><table><thead><tr><th>Trimestre</th><th>Joueur</th><th>École / Classe</th><th>Moyenne</th><th>Tendance</th></tr></thead>
+        <tbody>${db.scolaire.map((s) => `<tr><td>${escapeHtml(s.trimestre)}</td><td>${escapeHtml(s.joueur)}</td><td>${escapeHtml(s.ecole)} (${escapeHtml(s.classe)})</td><td><span class="badge ${s.moyenne < 10 ? "badge-red" : "badge-green"}">${s.moyenne}/20</span></td><td>${escapeHtml(s.tendance)}</td></tr>`).join("")}</tbody></table></div>
       </div>
       <div class="panel">
         <div class="panel-header"><h3>Objectifs de l'année</h3></div>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Domaine</th><th>Objectif</th><th>Resp.</th><th>Échéance</th><th>Avancement</th></tr></thead>
-          <tbody>${db.objectifs.map((o) => `
-            <tr>
-              <td>${escapeHtml(o.domaine)}</td><td>${escapeHtml(o.titre)}</td><td>${escapeHtml(o.responsable)}</td><td>${escapeHtml(o.echeance)}</td>
-              <td><strong>${o.avancement}%</strong></td>
-            </tr>`).join("")}</tbody>
-        </table></div>
+        <div class="table-wrap"><table><thead><tr><th>Domaine</th><th>Objectif</th><th>Resp.</th><th>Échéance</th><th>Avancement</th></tr></thead>
+        <tbody>${db.objectifs.map((o) => `<tr><td>${escapeHtml(o.domaine)}</td><td>${escapeHtml(o.titre)}</td><td>${escapeHtml(o.responsable)}</td><td>${escapeHtml(o.echeance)}</td><td><strong>${o.avancement}%</strong></td></tr>`).join("")}</tbody></table></div>
       </div>`;
     return;
   }
@@ -726,11 +672,7 @@ function renderView() {
       <div class="panel">
         <div class="panel-header"><h3>Donner une information au Bureau</h3></div>
         <form class="inline-form" onsubmit="addContribution(event)">
-          <select name="type">
-            <option>Signalement joueur</option>
-            <option>Info cotisation / don</option>
-            <option>Proposition / Réunion</option>
-          </select>
+          <select name="type"><option>Signalement joueur</option><option>Info cotisation / don</option><option>Proposition / Réunion</option></select>
           <input name="message" placeholder="Votre information ou observation..." required />
           <button class="btn-primary" type="submit">Envoyer au Bureau</button>
         </form>
@@ -746,9 +688,7 @@ function renderView() {
     box.innerHTML = `
       <div class="panel">
         <div class="panel-header"><h3>Registres de réunions</h3></div>
-        <div class="sub-tabs">
-          ${types.map((t) => `<button class="nav-btn ${t === meetingFilter ? "active" : ""}" onclick="setMeetingFilter('${t}')">${t}</button>`).join("")}
-        </div>
+        <div class="sub-tabs">${types.map((t) => `<button class="nav-btn ${t === meetingFilter ? "active" : ""}" onclick="setMeetingFilter('${t}')">${t}</button>`).join("")}</div>
         <div class="table-wrap"><table><thead><tr><th>Date</th><th>Objet</th><th>Présents</th><th>Décisions</th></tr></thead>
         <tbody>${rows.length ? rows.map((r) => `<tr><td>${escapeHtml(r.date)}</td><td>${escapeHtml(r.objet)}</td><td>${escapeHtml(r.presents)}</td><td>${escapeHtml(r.decisions)}</td></tr>`).join("") : '<tr><td colspan="4">Aucune réunion enregistrée.</td></tr>'}</tbody></table></div>
       </div>
@@ -763,39 +703,39 @@ function renderView() {
 window.setMeetingFilter = function (t) { meetingFilter = t; renderView(); };
 window.setMatchFilter = function (f) { matchResultFilter = f; renderView(); };
 
-window.updateSecurityCodes = function (e) {
+window.updatePosteCode = function (e) {
   e.preventDefault();
   const f = new FormData(e.target);
-  const currentMaster = String(f.get("currentMaster") || "").trim();
-  const newMaster = String(f.get("newMaster") || "").trim();
-  const newTres = String(f.get("newTres") || "").trim();
+  const target = String(f.get("target") || "");
+  const oldCode = String(f.get("oldCode") || "").trim();
+  const newCode = String(f.get("newCode") || "").trim();
   const msg = document.getElementById("secMsg");
 
-  if (currentMaster !== getMasterCode()) {
+  if (!db.security || !(target in DEFAULT_SECURITY)) return;
+  const authorized = oldCode === getCode(target) || oldCode === getCode("bureauMaster");
+  if (!authorized) {
     msg.style.color = "#b91c1c";
-    msg.textContent = "Code Bureau actuel incorrect.";
+    msg.textContent = "Code actuel incorrect.";
     return;
   }
-  if (!newMaster && !newTres) {
+  if (newCode.length < 4) {
     msg.style.color = "#b91c1c";
-    msg.textContent = "Saisissez au moins un nouveau code à enregistrer.";
+    msg.textContent = "Le nouveau code doit contenir au moins 4 caractères.";
     return;
   }
-  if (!db.security) db.security = { ...DEFAULT_SECURITY };
-  if (newMaster) db.security.bureauMaster = newMaster;
-  if (newTres) db.security.tresorier = newTres;
+  db.security[target] = newCode;
+  unlockedPostes.delete(target);
   saveDB();
   e.target.reset();
   msg.style.color = "#15803d";
-  msg.textContent = "Nouveaux codes enregistrés et synchronisés.";
+  msg.textContent = "Code mis à jour et synchronisé.";
 };
 
 window.bumpObjectif = function (idx) {
   if (currentUser.role !== "bureau") return;
   const cur = Number(db.objectifs[idx].avancement) || 0;
   db.objectifs[idx].avancement = cur >= 100 ? 0 : Math.min(100, cur + 10);
-  saveDB();
-  renderView();
+  saveDB(); renderView();
 };
 
 window.addJoueur = function (e) {
@@ -865,5 +805,4 @@ if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
 }
 
-enhanceLoginPasswordUI();
 syncFromCloud();

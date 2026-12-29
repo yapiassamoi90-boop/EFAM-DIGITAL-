@@ -3,26 +3,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EFAM FC — Gestion Académie</title>
-  <meta name="theme-color" content="#8B0000" />
-  <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
-  <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css" />
-  <!-- SDK Firebase (Compat) pour la synchronisation temps réel -->
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <meta name="theme-color" content="#8f0d16" />
+  <title>EFAM FC — Gestion &amp; Gouvernance</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-
-  <!-- ÉCRAN DE CONNEXION -->
+  <!-- Écran de connexion -->
   <section id="loginScreen" class="login-screen">
     <div class="login-card">
-      <img src="logo.jpg" alt="Logo EFAM FC" class="login-logo" />
-      <h1>EFAM FC</h1>
-      <p class="login-subtitle">Élite Football Academy de la Marahoué</p>
+      <div class="login-brand">
+        <img src="./icons/icon-192.png" alt="Logo EFAM FC" class="login-logo" />
+        <h1>EFAM FC</h1>
+        <p>Élite Football Academy de la Marahoué</p>
+      </div>
 
-      <div class="role-tabs">
+      <div class="role-tabs" role="tablist">
         <button type="button" class="active" data-role="bureau">Bureau</button>
         <button type="button" data-role="fondateur">Fondateur</button>
         <button type="button" data-role="staff">Coach / Staff</button>
@@ -31,78 +29,74 @@
       <form id="loginForm">
         <div id="bureauLoginFields">
           <div class="form-group">
-            <label>Code d'accès général du Bureau</label>
-            <input type="password" id="bureauMasterCode" placeholder="Code d'entrée Bureau" autocomplete="off" />
-          </div>
-          <div class="form-group">
-            <label>Votre domaine (optionnel à l'entrée)</label>
-            <select id="bureauDomainSelect">
-              <option value="">Entrer sans déverrouiller un domaine</option>
-              <option value="president">Président</option>
-              <option value="vp">Vice-Président</option>
-              <option value="sg">Secrétaire Général</option>
-              <option value="tresorier">Trésorier</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Code du domaine (si sélectionné)</label>
-            <input type="password" id="bureauDomainCode" placeholder="Code propre au domaine" autocomplete="off" />
+            <label for="bureauMasterCode">Code d'accès général du Bureau</label>
+            <div class="password-wrap">
+              <input type="password" id="bureauMasterCode" placeholder="Code d'entrée Bureau" autocomplete="current-password" />
+              <button type="button" class="toggle-eye" onclick="togglePwd('bureauMasterCode', this)" title="Afficher / masquer">👁</button>
+            </div>
           </div>
         </div>
 
         <div id="fondateurLoginFields" class="hidden">
           <div class="form-group">
-            <label>Nom complet du Fondateur (sans code)</label>
-            <input type="text" id="fondateurName" placeholder="Ex : Kouassi Jean" />
+            <label for="fondateurName">Votre nom de fondateur</label>
+            <input type="text" id="fondateurName" placeholder="Ex. Kouassi Jean" />
           </div>
         </div>
 
         <div id="staffLoginFields" class="hidden">
           <div class="form-group">
-            <label>Nom Coach / Staff (saisie uniquement)</label>
-            <input type="text" id="staffName" placeholder="Ex : Coach Tonan" />
+            <label for="staffName">Nom (optionnel)</label>
+            <input type="text" id="staffName" placeholder="Coach / Staff" />
           </div>
         </div>
 
         <button type="submit" class="btn-primary">Accéder à la plateforme</button>
-        <div id="loginError" class="error-msg"></div>
+        <div id="loginError" class="error-msg" aria-live="polite"></div>
       </form>
 
-      <p class="hint">
-        Bureau : code d'entrée + code par domaine.<br />
-        Fondateurs : accès direct sans code (effectifs, résultats, progression, cotisations + envoi d'infos).<br />
-        Synchro : <span id="syncModeLabel">Local (en attente de Firebase)</span>
-      </p>
+      <div class="login-footer">
+        <p>Bureau : code unique à l'entrée (Trésorier protégé par code dédié).</p>
+        <p>Fondateurs : accès lecture complète (effectifs, blessures, matchs V/N/D, cotisations + envoi d'infos).</p>
+        <p>Synchro : <span id="syncModeLabel">Mode local</span></p>
+      </div>
     </div>
   </section>
 
-  <!-- APPLICATION PRINCIPALE -->
-  <div id="appShell" class="hidden">
+  <!-- Coque principale de l'application -->
+  <div id="appShell" class="app-shell hidden">
     <header class="topbar">
-      <div class="brand">
-        <img src="logo.jpg" alt="EFAM FC" />
+      <div class="topbar-left">
+        <img src="./icons/icon-192.png" alt="EFAM FC" class="topbar-logo" />
         <div>
-          <h2>EFAM FC</h2>
-          <span id="userDisplayName">Utilisateur</span>
+          <div class="topbar-title">EFAM FC</div>
+          <div id="userDisplayName" class="topbar-sub">Utilisateur</div>
         </div>
       </div>
       <div class="topbar-right">
-        <span id="userRoleBadge" class="role-badge">BUREAU</span>
-        <button id="logoutBtn" class="btn-logout" type="button">Déconnexion</button>
+        <span id="userRoleBadge" class="role-badge">ROLE</span>
+        <button type="button" id="logoutBtn" class="btn-logout">Déconnexion</button>
       </div>
     </header>
 
-    <nav id="mainNav" class="nav-scroll"></nav>
+    <nav id="mainNav" class="main-nav" aria-label="Navigation principale"></nav>
 
-    <main class="container">
-      <div class="sync-bar">
-        <span id="syncStatus">● Mode local actif</span>
-        <button id="forceSyncBtn" class="btn-sm btn-lock" type="button">Synchroniser maintenant</button>
-      </div>
-      <div id="viewContainer"></div>
-    </main>
+    <div class="sync-bar">
+      <span id="syncStatus">● Mode local actif</span>
+      <button type="button" id="forceSyncBtn" class="btn-sync">Synchroniser maintenant</button>
+    </div>
+
+    <main id="viewContainer" class="view-container"></main>
+
+    <footer class="app-footer">
+      <span>EFAM FC · Gouvernance Numérique</span>
+      <span class="dev-mark">Dev.Assamoi</span>
+    </footer>
   </div>
 
-  <script src="app.js"></script>
+  <!-- Firebase SDK Compat -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>

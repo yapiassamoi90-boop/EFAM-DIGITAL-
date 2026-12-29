@@ -47,6 +47,7 @@ let unlockedDomains = new Set();
 let activeTab = "president";
 let loginRole = "bureau";
 let meetingFilter = "Parents";
+let matchResultFilter = "ALL"; // ALL | V | N | D
 
 const DEFAULT_DB = {
   joueurs: [
@@ -72,7 +73,7 @@ const DEFAULT_DB = {
     { trimestre: "T1 2026-2027", joueur: "EFAM-002 Koné Ibrahim", ecole: "Collège Espoir", classe: "5e", moyenne: 9.2, tendance: "Baisse" }
   ],
   matchs: [
-    { date: "2026-12-20", categorie: "U17", adversaire: "AS Bouaflé", score: "3 - 1", resultat: "V" }
+    { date: "2026-12-20", categorie: "U17", adversaire: "AS Bouaflé", score: "3 - 1", resultat: "V", statut: "Terminé" }
   ],
   performances: [
     { joueur: "EFAM-001 Kouamé Yao Junior", categorie: "U17", minutes: 540, buts: 6, passes: 3, note: 8.1 }
@@ -214,6 +215,7 @@ document.getElementById("loginForm").addEventListener("submit", (e) => {
     currentUser = { role: "staff", name };
   }
 
+  matchResultFilter = "ALL";
   activeTab = getTabs()[0].id;
   document.getElementById("loginScreen").classList.add("hidden");
   document.getElementById("appShell").classList.remove("hidden");
@@ -247,8 +249,10 @@ function getTabs() {
   }
   if (currentUser.role === "fondateur") {
     return [
-      { id: "effectifs", label: "Effectifs & Progression" },
-      { id: "matchs", label: "Résultats & Perf." },
+      { id: "apercu_fondateur", label: "Vue d'ensemble" },
+      { id: "effectifs", label: "Effectifs & Santé" },
+      { id: "matchs", label: "Matchs (V/N/D) & Perf." },
+      { id: "scolaire_obj", label: "Scolaire & Objectifs" },
       { id: "cotisations", label: "Mes cotisations" },
       { id: "contribuer", label: "Donner une info" }
     ];
@@ -305,42 +309,205 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
+function matchBadgeClass(resultat) {
+  if (resultat === "V") return "badge-green";
+  if (resultat === "D") return "badge-red";
+  return "badge-gold";
+}
+
 function renderView() {
   const box = document.getElementById("viewContainer");
 
   if (activeTab === "president") {
     box.innerHTML = requireDomain("president", "Président", () => {
       const total = db.joueurs.length;
-      const blesses = db.blessures.filter((b) => b.statut !== "Apte").length;
+      const blessesTotal = db.blessures.filter((b) => b.statut !== "Apte").length;
+      const blessesBloques = db.blessures.filter((b) => !b.autorise).length;
       const presLow = db.joueurs.filter((j) => j.presence < 70);
       const scolLow = db.joueurs.filter((j) => j.moyenne < 10);
       const docsKo = db.joueurs.filter((j) => !j.docsOk);
-      const cotisTotal = db.cotisations.reduce((s, c) => s + Number(c.verse), 0);
+      const pendingSg = (db.contributions || []).filter((c) => c.statut === "En attente").length;
+
+      const cotisPromis = db.cotisations.reduce((s, c) => s + Number(c.promis), 0);
+      const cotisVerse = db.cotisations.reduce((s, c) => s + Number(c.verse), 0);
+      const resteCotis = Math.max(0, cotisPromis - cotisVerse);
       const donsTotal = db.dons.reduce((s, d) => s + Number(d.valeur), 0);
       const moyGen = total ? (db.joueurs.reduce((s, j) => s + Number(j.moyenne), 0) / total).toFixed(1) : "0.0";
 
+      const v = db.matchs.filter((m) => m.resultat === "V").length;
+      const n = db.matchs.filter((m) => m.resultat === "N").length;
+      const d = db.matchs.filter((m) => m.resultat === "D").length;
+
       return `
         <div class="kpi-grid">
-          <div class="kpi-card"><div class="kpi-label">Effectif</div><div class="kpi-value">${total}</div></div>
-          <div class="kpi-card danger"><div class="kpi-label">Blessés en cours</div><div class="kpi-value">${blesses}</div></div>
-          <div class="kpi-card gold"><div class="kpi-label">Moyenne scolaire</div><div class="kpi-value">${moyGen}/20</div></div>
-          <div class="kpi-card green"><div class="kpi-label">Cotisations & Dons</div><div class="kpi-value">${(cotisTotal + donsTotal).toLocaleString()} F</div></div>
+          <div class="kpi-card">
+            <div class="kpi-label">Effectif actif</div>
+            <div class="kpi-value">${total}</div>
+          </div>
+          <div class="kpi-card danger">
+            <div class="kpi-label">Blessés / Bloqués</div>
+            <div class="kpi-value">${blessesTotal} (${blessesBloques})</div>
+          </div>
+          <div class="kpi-card gold">
+            <div class="kpi-label">Moyenne scolaire</div>
+            <div class="kpi-value">${moyGen}/20</div>
+          </div>
+          <div class="kpi-card green">
+            <div class="kpi-label">Encaissé (Cotis. + Dons)</div>
+            <div class="kpi-value">${(cotisVerse + donsTotal).toLocaleString()} F</div>
+          </div>
+          <div class="kpi-card danger">
+            <div class="kpi-label">Reste à recouvrer</div>
+            <div class="kpi-value">${resteCotis.toLocaleString()} F</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Bilan matchs (V-N-D)</div>
+            <div class="kpi-value">${v} - ${n} - ${d}</div>
+          </div>
         </div>
+
+        <div class="panel">
+          <div class="panel-header"><h3>Pilotage rapide des pôles</h3></div>
+          <div class="sub-tabs" style="flex-wrap:wrap;gap:8px;">
+            <button class="nav-btn" type="button" onclick="switchTab('sg')">
+              SG · ${pendingSg} validation(s) en attente
+            </button>
+            <button class="nav-btn" type="button" onclick="switchTab('vp')">
+              VP · ${blessesBloques} joueur(s) bloqué(s)
+            </button>
+            <button class="nav-btn" type="button" onclick="switchTab('tresorier')">
+              Trésorier · ${resteCotis.toLocaleString()} F restants
+            </button>
+            <button class="nav-btn" type="button" onclick="switchTab('matchs')">
+              Matchs & Perf.
+            </button>
+            <button class="nav-btn" type="button" onclick="switchTab('reunions')">
+              Réunions & Docs
+            </button>
+          </div>
+        </div>
+
         <div class="panel">
           <div class="panel-header"><h3>Alertes automatiques du Président</h3></div>
           <ul class="alert-list">
+            ${pendingSg ? `<li>SG : ${pendingSg} info(s) fondateur(s) en attente de validation</li>` : ""}
+            ${blessesBloques ? `<li>VP Santé : ${blessesBloques} joueur(s) sans autorisation médicale de reprise</li>` : ""}
             ${presLow.map((j) => `<li>Présence &lt; 70% : ${escapeHtml(j.code)} ${escapeHtml(j.nom)} (${j.presence}%)</li>`).join("")}
             ${scolLow.map((j) => `<li>Scolaire &lt; 10/20 : ${escapeHtml(j.code)} ${escapeHtml(j.nom)} (${j.moyenne})</li>`).join("")}
             ${docsKo.map((j) => `<li>Dossier incomplet : ${escapeHtml(j.code)} ${escapeHtml(j.nom)}</li>`).join("")}
-            ${!presLow.length && !scolLow.length && !docsKo.length ? '<li class="ok">Aucune alerte critique.</li>' : ""}
+            ${!pendingSg && !blessesBloques && !presLow.length && !scolLow.length && !docsKo.length ? '<li class="ok">Aucune alerte critique. Tout est au vert.</li>' : ""}
           </ul>
         </div>
+
         <div class="panel">
           <div class="panel-header"><h3>Objectifs de l'année</h3></div>
-          <div class="table-wrap"><table><thead><tr><th>Domaine</th><th>Objectif</th><th>Responsable</th><th>Échéance</th><th>Avancement</th></tr></thead>
-          <tbody>${db.objectifs.map((o) => `<tr><td>${escapeHtml(o.domaine)}</td><td>${escapeHtml(o.titre)}</td><td>${escapeHtml(o.responsable)}</td><td>${escapeHtml(o.echeance)}</td><td><strong>${o.avancement}%</strong></td></tr>`).join("")}</tbody></table></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Domaine</th>
+                  <th>Objectif</th>
+                  <th>Resp.</th>
+                  <th>Échéance</th>
+                  <th>Avancement</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${db.objectifs.map((o, idx) => `
+                  <tr>
+                    <td>${escapeHtml(o.domaine)}</td>
+                    <td>${escapeHtml(o.titre)}</td>
+                    <td>${escapeHtml(o.responsable)}</td>
+                    <td>${escapeHtml(o.echeance)}</td>
+                    <td><strong>${o.avancement}%</strong></td>
+                    <td>
+                      <button class="btn-sm btn-ok" type="button" onclick="bumpObjectif(${idx})">+10%</button>
+                    </td>
+                  </tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
         </div>`;
     });
+    return;
+  }
+
+  if (activeTab === "apercu_fondateur") {
+    const total = db.joueurs.length;
+    const blessesEnCours = db.blessures.filter((b) => b.statut !== "Apte");
+    const blessesBloques = blessesEnCours.filter((b) => !b.autorise).length;
+    const moyGen = total
+      ? (db.joueurs.reduce((s, j) => s + Number(j.moyenne), 0) / total).toFixed(1)
+      : "0.0";
+
+    const enCoursMatchs = db.matchs.filter((m) => m.statut === "En cours");
+    const joues = db.matchs.length;
+    const v = db.matchs.filter((m) => m.resultat === "V").length;
+    const n = db.matchs.filter((m) => m.resultat === "N").length;
+    const d = db.matchs.filter((m) => m.resultat === "D").length;
+
+    const cotisVerse = db.cotisations.reduce((s, c) => s + Number(c.verse), 0);
+    const donsTotal = db.dons.reduce((s, dn) => s + Number(dn.valeur), 0);
+
+    box.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">Effectif</div><div class="kpi-value">${total}</div></div>
+        <div class="kpi-card danger"><div class="kpi-label">Blessés en cours</div><div class="kpi-value">${blessesEnCours.length} (${blessesBloques} bloq.)</div></div>
+        <div class="kpi-card"><div class="kpi-label">Matchs joués</div><div class="kpi-value">${joues}</div></div>
+        <div class="kpi-card gold"><div class="kpi-label">En cours</div><div class="kpi-value">${enCoursMatchs.length}</div></div>
+        <div class="kpi-card green"><div class="kpi-label">Victoires (V)</div><div class="kpi-value">${v}</div></div>
+        <div class="kpi-card gold"><div class="kpi-label">Nuls (N)</div><div class="kpi-value">${n}</div></div>
+        <div class="kpi-card danger"><div class="kpi-label">Défaites (D)</div><div class="kpi-value">${d}</div></div>
+        <div class="kpi-card green"><div class="kpi-label">Cotisations & Dons</div><div class="kpi-value">${(cotisVerse + donsTotal).toLocaleString()} F</div></div>
+      </div>
+
+      ${enCoursMatchs.length ? `
+      <div class="panel">
+        <div class="panel-header"><h3>Matchs en cours</h3></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Date</th><th>Cat.</th><th>Adversaire</th><th>Score</th><th>Statut</th></tr></thead>
+          <tbody>${enCoursMatchs.map((m) => `
+            <tr>
+              <td>${escapeHtml(m.date)}</td>
+              <td>${escapeHtml(m.categorie)}</td>
+              <td>${escapeHtml(m.adversaire)}</td>
+              <td><strong>${escapeHtml(m.score)}</strong></td>
+              <td><span class="badge badge-gold">EN COURS</span></td>
+            </tr>`).join("")}</tbody>
+        </table></div>
+      </div>` : ""}
+
+      <div class="panel">
+        <div class="panel-header"><h3>Blessures & Reprise (lecture)</h3></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Joueur</th><th>Blessure</th><th>Lieu</th><th>Retour</th><th>Reprise</th></tr></thead>
+          <tbody>${blessesEnCours.length ? blessesEnCours.map((b) => `
+            <tr>
+              <td>${escapeHtml(b.joueur)}</td>
+              <td>${escapeHtml(b.type)}</td>
+              <td>${escapeHtml(b.lieu)}</td>
+              <td>${escapeHtml(b.retour)}</td>
+              <td><span class="badge ${b.autorise ? "badge-green" : "badge-red"}">${b.autorise ? "APTE" : "BLOQUÉ"}</span></td>
+            </tr>`).join("") : '<tr><td colspan="5">Aucun joueur blessé en cours.</td></tr>'}
+          </tbody>
+        </table></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><h3>Derniers matchs joués (Moyenne scolaire : ${moyGen}/20)</h3></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Date</th><th>Cat.</th><th>Adversaire</th><th>Score</th><th>Rés.</th></tr></thead>
+          <tbody>${db.matchs.map((m) => `
+            <tr>
+              <td>${escapeHtml(m.date)}</td>
+              <td>${escapeHtml(m.categorie)}</td>
+              <td>${escapeHtml(m.adversaire)}</td>
+              <td><strong>${escapeHtml(m.score)}</strong></td>
+              <td><span class="badge ${matchBadgeClass(m.resultat)}">${escapeHtml(m.resultat)}</span></td>
+            </tr>`).join("")}</tbody>
+        </table></div>
+      </div>`;
     return;
   }
 
@@ -412,6 +579,7 @@ function renderView() {
 
   if (activeTab === "joueurs" || activeTab === "effectifs") {
     const canEdit = currentUser.role !== "fondateur";
+    const blessesEnCours = db.blessures.filter((b) => b.statut !== "Apte");
     box.innerHTML = `
       <div class="panel">
         <div class="panel-header"><h3>Effectifs & Progression des Académiciens (${db.joueurs.length})</h3></div>
@@ -438,12 +606,29 @@ function renderView() {
               <td><span class="badge ${j.statut === "Apte" ? "badge-green" : "badge-red"}">${escapeHtml(j.statut)}</span></td>
             </tr>`).join("")}</tbody>
         </table></div>
-      </div>`;
+      </div>
+      ${!canEdit ? `
+      <div class="panel">
+        <div class="panel-header"><h3>Joueurs blessés en cours (${blessesEnCours.length})</h3></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Joueur</th><th>Blessure</th><th>Lieu</th><th>Retour</th><th>Reprise</th></tr></thead>
+          <tbody>${blessesEnCours.length ? blessesEnCours.map((b) => `
+            <tr>
+              <td>${escapeHtml(b.joueur)}</td><td>${escapeHtml(b.type)}</td><td>${escapeHtml(b.lieu)}</td><td>${escapeHtml(b.retour)}</td>
+              <td><span class="badge ${b.autorise ? "badge-green" : "badge-red"}">${b.autorise ? "APTE" : "BLOQUÉ"}</span></td>
+            </tr>`).join("") : '<tr><td colspan="5">Aucun joueur blessé en cours.</td></tr>'}
+          </tbody>
+        </table></div>
+      </div>` : ""}`;
     return;
   }
 
   if (activeTab === "matchs") {
     const canEdit = currentUser.role !== "fondateur";
+    const filteredMatchs = matchResultFilter === "ALL"
+      ? db.matchs
+      : db.matchs.filter((m) => m.resultat === matchResultFilter);
+
     box.innerHTML = `
       <div class="panel">
         <div class="panel-header"><h3>Résultats des matchs</h3></div>
@@ -454,15 +639,58 @@ function renderView() {
           <input name="adversaire" placeholder="Adversaire" required />
           <input name="score" placeholder="Score (ex: 2-1)" required />
           <select name="resultat"><option value="V">Victoire</option><option value="N">Nul</option><option value="D">Défaite</option></select>
+          <select name="statut"><option value="Terminé">Terminé</option><option value="En cours">En cours</option></select>
           <button class="btn-primary" type="submit">+ Ajouter match</button>
-        </form>` : ""}
-        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Cat.</th><th>Adversaire</th><th>Score</th><th>Rés.</th></tr></thead>
-        <tbody>${db.matchs.map((m) => `<tr><td>${escapeHtml(m.date)}</td><td>${escapeHtml(m.categorie)}</td><td>${escapeHtml(m.adversaire)}</td><td><strong>${escapeHtml(m.score)}</strong></td><td><span class="badge ${m.resultat === "V" ? "badge-green" : "badge-gold"}">${escapeHtml(m.resultat)}</span></td></tr>`).join("")}</tbody></table></div>
+        </form>` : `
+        <div class="sub-tabs" style="margin-bottom:10px;flex-wrap:wrap;gap:6px;">
+          <button class="nav-btn ${matchResultFilter === "ALL" ? "active" : ""}" type="button" onclick="setMatchFilter('ALL')">Tous (${db.matchs.length})</button>
+          <button class="nav-btn ${matchResultFilter === "V" ? "active" : ""}" type="button" onclick="setMatchFilter('V')">Victoires (${db.matchs.filter((m) => m.resultat === "V").length})</button>
+          <button class="nav-btn ${matchResultFilter === "N" ? "active" : ""}" type="button" onclick="setMatchFilter('N')">Nuls (${db.matchs.filter((m) => m.resultat === "N").length})</button>
+          <button class="nav-btn ${matchResultFilter === "D" ? "active" : ""}" type="button" onclick="setMatchFilter('D')">Défaites (${db.matchs.filter((m) => m.resultat === "D").length})</button>
+        </div>`}
+        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Cat.</th><th>Adversaire</th><th>Score</th><th>Statut</th><th>Rés.</th></tr></thead>
+        <tbody>${filteredMatchs.length ? filteredMatchs.map((m) => `
+          <tr>
+            <td>${escapeHtml(m.date)}</td>
+            <td>${escapeHtml(m.categorie)}</td>
+            <td>${escapeHtml(m.adversaire)}</td>
+            <td><strong>${escapeHtml(m.score)}</strong></td>
+            <td>${escapeHtml(m.statut || "Terminé")}</td>
+            <td><span class="badge ${matchBadgeClass(m.resultat)}">${escapeHtml(m.resultat)}</span></td>
+          </tr>`).join("") : '<tr><td colspan="6">Aucun match pour ce filtre.</td></tr>'}</tbody></table></div>
       </div>
       <div class="panel">
         <div class="panel-header"><h3>Performances individuelles</h3></div>
         <div class="table-wrap"><table><thead><tr><th>Joueur</th><th>Cat.</th><th>Min.</th><th>Buts</th><th>Passes</th><th>Note/10</th></tr></thead>
         <tbody>${db.performances.map((p) => `<tr><td>${escapeHtml(p.joueur)}</td><td>${escapeHtml(p.categorie)}</td><td>${p.minutes}</td><td>${p.buts}</td><td>${p.passes}</td><td><strong>${p.note}</strong></td></tr>`).join("")}</tbody></table></div>
+      </div>`;
+    return;
+  }
+
+  if (activeTab === "scolaire_obj") {
+    box.innerHTML = `
+      <div class="panel">
+        <div class="panel-header"><h3>Suivi scolaire (lecture)</h3></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Trimestre</th><th>Joueur</th><th>École / Classe</th><th>Moyenne</th><th>Tendance</th></tr></thead>
+          <tbody>${db.scolaire.map((s) => `
+            <tr>
+              <td>${escapeHtml(s.trimestre)}</td><td>${escapeHtml(s.joueur)}</td><td>${escapeHtml(s.ecole)} (${escapeHtml(s.classe)})</td>
+              <td><span class="badge ${s.moyenne < 10 ? "badge-red" : "badge-green"}">${s.moyenne}/20</span></td>
+              <td>${escapeHtml(s.tendance)}</td>
+            </tr>`).join("")}</tbody>
+        </table></div>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><h3>Objectifs de l'année</h3></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Domaine</th><th>Objectif</th><th>Resp.</th><th>Échéance</th><th>Avancement</th></tr></thead>
+          <tbody>${db.objectifs.map((o) => `
+            <tr>
+              <td>${escapeHtml(o.domaine)}</td><td>${escapeHtml(o.titre)}</td><td>${escapeHtml(o.responsable)}</td><td>${escapeHtml(o.echeance)}</td>
+              <td><strong>${o.avancement}%</strong></td>
+            </tr>`).join("")}</tbody>
+        </table></div>
       </div>`;
     return;
   }
@@ -519,6 +747,15 @@ function renderView() {
 }
 
 window.setMeetingFilter = function (t) { meetingFilter = t; renderView(); };
+window.setMatchFilter = function (f) { matchResultFilter = f; renderView(); };
+
+window.bumpObjectif = function (idx) {
+  if (!unlockedDomains.has("president")) return;
+  const cur = Number(db.objectifs[idx].avancement) || 0;
+  db.objectifs[idx].avancement = cur >= 100 ? 0 : Math.min(100, cur + 10);
+  saveDB();
+  renderView();
+};
 
 window.addJoueur = function (e) {
   e.preventDefault();
@@ -539,7 +776,7 @@ window.addMatch = function (e) {
   const f = new FormData(e.target);
   db.matchs.unshift({
     date: f.get("date"), categorie: f.get("categorie"), adversaire: f.get("adversaire"),
-    score: f.get("score"), resultat: f.get("resultat")
+    score: f.get("score"), resultat: f.get("resultat"), statut: f.get("statut") || "Terminé"
   });
   saveDB(); renderView();
 };

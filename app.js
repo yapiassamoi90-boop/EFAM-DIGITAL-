@@ -1,15 +1,28 @@
 /* =========================================================
-   1. CONFIGURATION SUPABASE (optionnel pour synchro multi-téléphones)
+   1. CONFIGURATION FIREBASE REALTIME DATABASE
+   Remplacez les valeurs ci-dessous par celles de votre projet Firebase Console
    ========================================================= */
-const SUPABASE_URL = '';
-const SUPABASE_ANON_KEY = '';
-const supabaseClient =
-  SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase
-    ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
-    : null;
+const FIREBASE_CONFIG = {
+  apiKey: 'VOTRE_API_KEY',
+  authDomain: 'VOTRE_PROJET.firebaseapp.com',
+  databaseURL: 'https://VOTRE_PROJET-default-rtdb.firebaseio.com',
+  projectId: 'VOTRE_PROJET'
+};
+
+let fbDb = null;
+const isFirebaseConfigured =
+  window.firebase &&
+  FIREBASE_CONFIG.databaseURL &&
+  FIREBASE_CONFIG.databaseURL.startsWith('https://') &&
+  !FIREBASE_CONFIG.databaseURL.includes('VOTRE_PROJET');
+
+if (isFirebaseConfigured) {
+  const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(FIREBASE_CONFIG);
+  fbDb = firebase.database(app);
+}
 
 /* =========================================================
-   2. CODES BUREAU (à modifier avant déploiement)
+   2. CODES BUREAU (à modifier avant déploiement définitif)
    ========================================================= */
 const BUREAU_MASTER_CODE = 'EFAM2026';
 const DOMAIN_CODES = {
@@ -91,34 +104,66 @@ const DEFAULT_DB = {
 
 let db = JSON.parse(localStorage.getItem('efam_db_v3')) || DEFAULT_DB;
 
+function setSyncText(text) {
+  const el = document.getElementById('syncStatus');
+  if (el) el.textContent = text;
+}
+
 function saveDB() {
   localStorage.setItem('efam_db_v3', JSON.stringify(db));
-  if (supabaseClient) {
-    supabaseClient
-      .from('efam_store')
-      .upsert({ id: 'main', payload: db, updated_at: new Date().toISOString() })
-      .then(({ error }) => {
-        const el = document.getElementById('syncStatus');
-        if (el) el.textContent = error ? '⚠ Hors-ligne (sauvegardé en local)' : '● Synchronisé Supabase';
-      });
+  if (!fbDb) {
+    setSyncText('● Mode local actif (Firebase non configuré)');
+    return;
   }
+  fbDb
+    .ref('efam_store/main')
+    .set({ payload: db, updatedAt: Date.now() })
+    .then(() => setSyncText('● Synchronisé Firebase (temps réel)'))
+    .catch(() => setSyncText('⚠ Hors-ligne (sauvegardé en local)'));
 }
 
-async function syncFromCloud() {
-  if (!supabaseClient) return;
+function syncFromCloud() {
+  if (!fbDb) return;
   const modeEl = document.getElementById('syncModeLabel');
-  if (modeEl) modeEl.textContent = 'Supabase connecté';
-  const { data, error } = await supabaseClient.from('efam_store').select('payload').eq('id', 'main').single();
-  if (!error && data?.payload) {
-    db = { ...DEFAULT_DB, ...data.payload };
-    localStorage.setItem('efam_db_v3', JSON.stringify(db));
-    const statusEl = document.getElementById('syncStatus');
-    if (statusEl) statusEl.textContent = '● Synchronisé Supabase';
-    if (currentUser) renderView();
-  }
+  if (modeEl) modeEl.textContent = 'Firebase connecté';
+
+  fbDb.ref('efam_store/main').on(
+    'value',
+    (snap) => {
+      const val = snap.val();
+      if (val && val.payload) {
+        db = { ...DEFAULT_DB, ...val.payload };
+        localStorage.setItem('efam_db_v3', JSON.stringify(db));
+        setSyncText('● Synchronisé Firebase (temps réel)');
+        if (currentUser) renderView();
+      } else {
+        // Initialise Firebase au premier lancement si la base est vide
+        saveDB();
+      }
+    },
+    () => setSyncText('⚠ Erreur lecture Firebase (mode local)')
+  );
 }
 
-document.getElementById('forceSyncBtn').addEventListener('click', syncFromCloud);
+document.getElementById('forceSyncBtn').addEventListener('click', () => {
+  if (!fbDb) {
+    setSyncText('● Renseignez FIREBASE_CONFIG dans app.js');
+    return;
+  }
+  fbDb
+    .ref('efam_store/main')
+    .once('value')
+    .then((snap) => {
+      const val = snap.val();
+      if (val && val.payload) {
+        db = { ...DEFAULT_DB, ...val.payload };
+        localStorage.setItem('efam_db_v3', JSON.stringify(db));
+        setSyncText('● Synchronisé Firebase (manuel)');
+        if (currentUser) renderView();
+      }
+    })
+    .catch(() => setSyncText('⚠ Impossible de joindre Firebase'));
+});
 
 /* =========================================================
    4. CONNEXION & DOUBLE VERROU BUREAU
@@ -189,7 +234,7 @@ document.getElementById('logoutBtn').addEventListener('click', () => {
 
 function getTabs() {
   if (currentUser.role === 'bureau') {
-    const pending = db.contributions.filter((c) => c.statut === 'En attente').length;
+    const pending = (db.contributions || []).filter((c) => c.statut === 'En attente').length;
     return [
       { id: 'president', label: 'Président (Synthèse)' },
       { id: 'vp', label: 'VP (Sport & Santé)' },
@@ -434,7 +479,7 @@ function renderView() {
   }
 
   if (activeTab === 'contribuer') {
-    const mine = db.contributions.filter((c) => c.auteur.toLowerCase() === currentUser.name.toLowerCase());
+    const mine = (db.contributions || []).filter((c) => c.auteur.toLowerCase() === currentUser.name.toLowerCase());
     box.innerHTML = `
       <div class="panel">
         <div class="panel-header"><h3>Donner une information au Bureau</h3></div>
@@ -523,6 +568,7 @@ window.addBlessure = function (e) {
 window.addContribution = function (e) {
   e.preventDefault();
   const f = new FormData(e.target);
+  if (!db.contributions) db.contributions = [];
   db.contributions.unshift({
     date: new Date().toISOString().slice(0, 10),
     auteur: currentUser.name, type: f.get('type'),

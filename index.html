@@ -9,11 +9,13 @@
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="stylesheet" href="style.css" />
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- SDK Firebase (Compat) pour la synchronisation temps réel -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 </head>
 <body>
 
-  <!-- CONNEXION -->
+  <!-- ÉCRAN DE CONNEXION -->
   <section id="loginScreen" class="login-screen">
     <div class="login-card">
       <img src="logo.jpg" alt="Logo EFAM FC" class="login-logo" />
@@ -69,12 +71,12 @@
       <p class="hint">
         Bureau : code d'entrée + code par domaine.<br />
         Fondateurs : accès direct sans code (effectifs, résultats, progression, cotisations + envoi d'infos).<br />
-        Synchro : <span id="syncModeLabel">Local (prêt pour Supabase)</span>
+        Synchro : <span id="syncModeLabel">Local (en attente de Firebase)</span>
       </p>
     </div>
   </section>
 
-  <!-- APPLICATION -->
+  <!-- APPLICATION PRINCIPALE -->
   <div id="appShell" class="hidden">
     <header class="topbar">
       <div class="brand">

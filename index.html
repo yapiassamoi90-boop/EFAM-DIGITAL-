@@ -6,16 +6,15 @@
   <meta name="theme-color" content="#8f0d16" />
   <title>EFAM FC — Gestion &amp; Gouvernance</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <!-- Écran de connexion -->
   <section id="loginScreen" class="login-screen">
     <div class="login-card">
       <div class="login-brand">
-        <img src="./icons/icon-192.png" alt="Logo EFAM FC" class="login-logo" />
+        <img src="./logo.jpg" alt="Logo EFAM FC" class="login-logo" />
         <h1>EFAM FC</h1>
         <p>Élite Football Academy de la Marahoué</p>
       </div>
@@ -56,18 +55,17 @@
       </form>
 
       <div class="login-footer">
-        <p>Bureau : code unique à l'entrée (Trésorier protégé par code dédié).</p>
+        <p>Bureau : code unique à l'entrée ; chaque poste a son code dédié et modifiable.</p>
         <p>Fondateurs : accès lecture complète (effectifs, blessures, matchs V/N/D, cotisations + envoi d'infos).</p>
         <p>Synchro : <span id="syncModeLabel">Mode local</span></p>
       </div>
     </div>
   </section>
 
-  <!-- Coque principale de l'application -->
   <div id="appShell" class="app-shell hidden">
     <header class="topbar">
       <div class="topbar-left">
-        <img src="./icons/icon-192.png" alt="EFAM FC" class="topbar-logo" />
+        <img src="./logo.jpg" alt="EFAM FC" class="topbar-logo" />
         <div>
           <div class="topbar-title">EFAM FC</div>
           <div id="userDisplayName" class="topbar-sub">Utilisateur</div>
@@ -94,7 +92,6 @@
     </footer>
   </div>
 
-  <!-- Firebase SDK Compat -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="./app.js"></script>

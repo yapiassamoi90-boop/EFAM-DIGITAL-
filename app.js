@@ -719,9 +719,33 @@ function renderView() {
 
   /* ===== ESPACE PRIVÉ PARTENAIRES & SPONSORS ===== */
   if (activeTab === "espace_partenaire") {
-    const mine = db.sponsors.filter((s) => s.nom.toLowerCase().includes(currentUser.name.toLowerCase()));
-    const donsMine = db.dons.filter((d) => d.donateur.toLowerCase().includes(currentUser.name.toLowerCase()));
+    const mine = (db.sponsors || []).filter((s) =>
+      s.nom.toLowerCase().includes(currentUser.name.toLowerCase())
+    );
+    const donsMine = (db.dons || []).filter((d) =>
+      d.donateur.toLowerCase().includes(currentUser.name.toLowerCase())
+    );
+
+    const totalSponsor = mine.reduce((s, x) => s + Number(x.montant || 0), 0);
+    const totalDons = donsMine.reduce((s, x) => s + Number(x.valeur || 0), 0);
+    const totalGlobal = totalSponsor + totalDons;
+
     box.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-card green">
+          <div class="kpi-label">Total Conventions / Sponsoring</div>
+          <div class="kpi-value">${totalSponsor.toLocaleString()} F</div>
+        </div>
+        <div class="kpi-card gold">
+          <div class="kpi-label">Total Dons matériels (estimés)</div>
+          <div class="kpi-value">${totalDons.toLocaleString()} F</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Cumul total de votre appui</div>
+          <div class="kpi-value">${totalGlobal.toLocaleString()} F</div>
+        </div>
+      </div>
+
       <div class="panel">
         <div class="panel-header"><h3>Espace Partenaire / Sponsor : ${escapeHtml(currentUser.name)}</h3></div>
         <p style="font-size:0.9rem;color:#555;margin-bottom:10px;">
@@ -733,7 +757,7 @@ function renderView() {
             <tr>
               <td><span class="badge badge-gold">${escapeHtml(s.categorie)}</span></td>
               <td>${escapeHtml(s.nom)}</td>
-              <td>${Number(s.montant).toLocaleString()} F</td>
+              <td><strong>${Number(s.montant || 0).toLocaleString()} F</strong></td>
               <td>${escapeHtml(s.duree)}</td>
               <td>${escapeHtml(s.echeance)}</td>
               <td>${escapeHtml(s.visibilite)}</td>
@@ -741,6 +765,7 @@ function renderView() {
           </tbody>
         </table></div>
       </div>
+
       <div class="panel">
         <div class="panel-header"><h3>Vos dons & appuis matériels</h3></div>
         <div class="table-wrap"><table>
@@ -748,7 +773,7 @@ function renderView() {
           <tbody>${donsMine.length ? donsMine.map((d) => `
             <tr>
               <td>${escapeHtml(d.date)}</td><td>${escapeHtml(d.nature)}</td>
-              <td>${escapeHtml(d.quantite)}</td><td>${Number(d.valeur).toLocaleString()} F</td>
+              <td>${escapeHtml(d.quantite)}</td><td><strong>${Number(d.valeur || 0).toLocaleString()} F</strong></td>
             </tr>`).join("") : '<tr><td colspan="4">Aucun don enregistré à ce nom.</td></tr>'}
           </tbody>
         </table></div>

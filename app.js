@@ -52,6 +52,7 @@ let unlockedPostes = new Set();
 let activeTab = "president";
 let loginRole = "bureau";
 let meetingFilter = "Parents";
+let docCategoryFilter = "ALL";
 let matchResultFilter = "ALL";
 let editingJoueurCode = null;
 
@@ -64,6 +65,7 @@ const DEFAULT_DB = {
       presence: 88, moyenne: 12.5, tendance: "Progrès", statut: "Apte",
       parentNom: "Kouamé Yao", parentTel: "0700000001", autorisationParent: true,
       dateExtrait: "2026-10-15", extraitOk: true,
+      dossierDrive: "https://drive.google.com/",
       scans: {
         photo: "https://drive.google.com/",
         extraitNaissance: "https://drive.google.com/",
@@ -80,6 +82,7 @@ const DEFAULT_DB = {
       presence: 64, moyenne: 9.2, tendance: "Baisse", statut: "En soins",
       parentNom: "Koné Moussa", parentTel: "0700000002", autorisationParent: false,
       dateExtrait: "2025-05-10", extraitOk: false,
+      dossierDrive: "",
       scans: {
         photo: "", extraitNaissance: "", bulletin: "",
         bilanSante: "", pieceScolaire: "", pieceIdentiteParent: ""
@@ -286,6 +289,7 @@ document.getElementById("loginForm").addEventListener("submit", (e) => {
 
   editingJoueurCode = null;
   matchResultFilter = "ALL";
+  docCategoryFilter = "ALL";
   activeTab = getTabs()[0].id;
   document.getElementById("loginScreen").classList.add("hidden");
   document.getElementById("appShell").classList.remove("hidden");
@@ -389,17 +393,28 @@ function driveScanFieldHtml(inputName, placeholder, value = "", labelText = "") 
 }
 
 window.openUploadDrive = function (inputName, labelText) {
-  window.open(DRIVE_UPLOAD_URL, "_blank", "noopener");
+  try {
+    window.open(DRIVE_UPLOAD_URL, "_blank", "noopener,noreferrer");
+  } catch (err) {
+    // Ignore si le navigateur bloque l'ouverture automatique
+  }
   const pasted = window.prompt(
-    `1) Déposez le scan (${labelText}) dans Google Drive qui vient de s'ouvrir.\n2) Copiez le lien de partage et collez-le ici (ou laissez vide pour coller manuellement) :`
+    `1) Déposez le fichier ou sous-dossier (${labelText || "document"}) dans Google Drive.\n` +
+    `2) Partagez-le avec les comptes autorisés du Bureau (ou Lecteur si média public).\n` +
+    `3) Collez le lien https:// ici :`
   );
-  if (pasted && pasted.trim()) {
-    const formInputs = document.querySelectorAll(`form input[name="${inputName}"]`);
-    const targetInput = formInputs[formInputs.length - 1];
-    if (targetInput) {
-      targetInput.value = pasted.trim();
-      targetInput.dispatchEvent(new Event("change", { bubbles: true }));
-    }
+  if (typeof pasted !== "string") return;
+  const clean = pasted.trim();
+  if (!clean) return;
+  if (!/^https?:\/\//i.test(clean)) {
+    window.alert("Lien ignoré : collez une adresse qui commence par https://");
+    return;
+  }
+  const inputs = Array.from(document.querySelectorAll(`form input[name="${inputName}"]`));
+  const targetInput = inputs.reverse().find((el) => el.offsetParent !== null) || inputs[0];
+  if (targetInput) {
+    targetInput.value = clean;
+    targetInput.dispatchEvent(new Event("change", { bubbles: true }));
   }
 };
 
@@ -742,10 +757,12 @@ function renderView() {
   }
 
   if (activeTab === "docs_publics") {
-    const publics = db.documents.filter((d) => ["Photos", "Vidéos", "Lieu"].includes(d.categorie));
+    const publics = (db.documents || []).filter((d) =>
+      ["Photos", "Vidéos", "Maillots", "Cérémonies", "Lieu"].includes(d.categorie)
+    );
     box.innerHTML = `
       <div class="panel">
-        <div class="panel-header"><h3>Photos, Vidéos & Terrains (partagés)</h3></div>
+        <div class="panel-header"><h3>Photos, Vidéos, Maillots, Cérémonies & Terrains</h3></div>
         <div class="table-wrap"><table>
           <thead><tr><th>Titre</th><th>Catégorie</th><th>Lien / Détails</th></tr></thead>
           <tbody>${publics.length ? publics.map((d) => `
@@ -827,7 +844,7 @@ function renderView() {
     return;
   }
 
-  /* ===== JOUEURS & ACADÉMICIENS (6 SCANS + UPLOAD DRIVE + ÉDITION DOSSIER) ===== */
+  /* ===== JOUEURS & ACADÉMICIENS (DOSSIER DRIVE + 6 SCANS + ÉDITION DOSSIER) ===== */
   if (activeTab === "joueurs" || activeTab === "effectifs") {
     const canEdit = currentUser.role !== "fondateur" && currentUser.role !== "partenaire";
     const blessesEnCours = db.blessures.filter((b) => b.statut !== "Apte");
@@ -846,6 +863,7 @@ function renderView() {
           <input name="parentNom" value="${escapeHtml(joueurEnEdition.parentNom || "")}" placeholder="Nom du parent" required />
           <input name="parentTel" value="${escapeHtml(joueurEnEdition.parentTel || "")}" placeholder="Tél. du parent" required />
           <input name="dateExtrait" type="date" value="${escapeHtml(joueurEnEdition.dateExtrait || "")}" required />
+          ${driveScanFieldHtml("dossierDrive", "Lien unique sous-dossier Drive du joueur", joueurEnEdition.dossierDrive || "", "Dossier Drive joueur")}
           ${driveScanFieldHtml("scanPhoto", "Lien Photo (https://...)", (joueurEnEdition.scans && joueurEnEdition.scans.photo) || "", "Photo")}
           ${driveScanFieldHtml("scanExtrait", "Lien Extrait < 6 mois", (joueurEnEdition.scans && joueurEnEdition.scans.extraitNaissance) || "", "Extrait < 6 mois")}
           ${driveScanFieldHtml("scanBulletin", "Lien Bulletin scolaire", (joueurEnEdition.scans && joueurEnEdition.scans.bulletin) || "", "Bulletin scolaire")}
@@ -876,6 +894,7 @@ function renderView() {
           <input name="parentNom" placeholder="Nom du parent" required />
           <input name="parentTel" placeholder="Tél. du parent" required />
           <input name="dateExtrait" type="date" title="Date de l'extrait de naissance (doit avoir moins de 6 mois)" required />
+          ${driveScanFieldHtml("dossierDrive", "Lien unique sous-dossier Drive du joueur (optionnel)", "", "Dossier Drive joueur")}
           ${driveScanFieldHtml("scanPhoto", "Lien scan Photo (https://...)", "", "Photo")}
           ${driveScanFieldHtml("scanExtrait", "Lien scan Extrait < 6 mois", "", "Extrait < 6 mois")}
           ${driveScanFieldHtml("scanBulletin", "Lien scan Bulletin scolaire", "", "Bulletin scolaire")}
@@ -893,6 +912,9 @@ function renderView() {
             const sc = j.scans || {};
             const countScans = ["photo", "extraitNaissance", "bulletin", "bilanSante", "pieceScolaire", "pieceIdentiteParent"].filter((k) => Boolean(sc[k])).length;
             const extraitValide = j.extraitOk !== undefined ? j.extraitOk : isExtraitMoinsDe6Mois(j.dateExtrait);
+            const dossierBadge = j.dossierDrive
+              ? `<a href="${escapeHtml(j.dossierDrive)}" target="_blank" rel="noopener" class="badge badge-green">Ouvrir dossier</a>`
+              : `<span class="badge ${j.docsOk ? "badge-green" : "badge-red"}">${j.docsOk ? "Complet" : "Incomplet"}</span>`;
             return `
             <tr>
               <td><strong>${escapeHtml(j.code)}</strong></td>
@@ -900,9 +922,9 @@ function renderView() {
               <td>${escapeHtml(j.categorie)}</td>
               <td>${escapeHtml(j.parentNom || "-")}<br><small>${escapeHtml(j.parentTel || "")}</small></td>
               <td><span class="badge ${extraitValide ? "badge-green" : "badge-red"}">${extraitValide ? "OK" : "Expiré / KO"}</span></td>
-              <td><span class="badge ${countScans === 6 ? "badge-green" : "badge-gold"}">${countScans}/6</span></td>
+              <td><span class="badge ${countScans === 6 ? "badge-green" : j.dossierDrive ? "badge-green" : "badge-gold"}">${j.dossierDrive && countScans < 6 ? "Dossier" : `${countScans}/6`}</span></td>
               <td><span class="badge ${j.moyenne < 10 ? "badge-red" : "badge-gold"}">${j.moyenne}/20</span></td>
-              <td><span class="badge ${j.docsOk ? "badge-green" : "badge-red"}">${j.docsOk ? "Complet" : "Incomplet"}</span></td>
+              <td>${dossierBadge}</td>
               ${canEdit ? `<td><button class="btn-sm" type="button" onclick="openJoueurDossier('${escapeHtml(j.code)}')">Dossier</button></td>` : ""}
             </tr>`;
           }).join("")}</tbody>
@@ -1008,6 +1030,7 @@ function renderView() {
   if (activeTab === "reunions") {
     const types = ["Parents", "Joueurs", "Fondateurs", "Sponsors & partenaires"];
     const rows = db.reunions.filter((r) => r.type === meetingFilter);
+    const docsFiltered = (db.documents || []).filter((d) => docCategoryFilter === "ALL" || d.categorie === docCategoryFilter);
     box.innerHTML = `
       <div class="panel">
         <div class="panel-header"><h3>Registres de réunions</h3></div>
@@ -1016,13 +1039,15 @@ function renderView() {
         <tbody>${rows.length ? rows.map((r) => `<tr><td>${escapeHtml(r.date)}</td><td>${escapeHtml(r.objet)}</td><td>${escapeHtml(r.presents)}</td><td>${escapeHtml(r.decisions)}</td></tr>`).join("") : '<tr><td colspan="4">Aucune réunion enregistrée.</td></tr>'}</tbody></table></div>
       </div>
       <div class="panel">
-        <div class="panel-header"><h3>Ajouter un document ou lien Drive</h3></div>
+        <div class="panel-header"><h3>Ajouter un document, photo, maillot ou vidéo (Drive)</h3></div>
         <form class="inline-form" onsubmit="addDocument(event)">
-          <input name="titre" placeholder="Titre (ex. Photos match U17)" required />
+          <input name="titre" placeholder="Titre (ex. Photos match U17, Maillots 2027)" required />
           <select name="categorie">
             <option>Administratif</option>
             <option>Photos</option>
             <option>Vidéos</option>
+            <option>Maillots</option>
+            <option>Cérémonies</option>
             <option>Lieu</option>
             <option>Autre</option>
           </select>
@@ -1032,8 +1057,14 @@ function renderView() {
       </div>
       <div class="panel">
         <div class="panel-header"><h3>Documents, Lieux & Photos existants</h3></div>
+        <div class="sub-tabs" style="margin-bottom:10px;flex-wrap:wrap;gap:6px;">
+          ${["ALL", "Photos", "Vidéos", "Maillots", "Cérémonies", "Administratif", "Lieu"].map((cat) => `
+            <button class="nav-btn ${docCategoryFilter === cat ? "active" : ""}" type="button" onclick="setDocCategoryFilter('${cat}')">
+              ${cat === "ALL" ? "Tout" : cat}
+            </button>`).join("")}
+        </div>
         <div class="table-wrap"><table><thead><tr><th>Titre</th><th>Catégorie</th><th>Lien / Détails</th></tr></thead>
-        <tbody>${db.documents.map((d) => `<tr><td>${escapeHtml(d.titre)}</td><td>${escapeHtml(d.categorie)}</td><td>${renderLinkOrDash(d.lien, "Ouvrir")}</td></tr>`).join("")}</tbody></table></div>
+        <tbody>${docsFiltered.length ? docsFiltered.map((d) => `<tr><td>${escapeHtml(d.titre)}</td><td>${escapeHtml(d.categorie)}</td><td>${renderLinkOrDash(d.lien, "Ouvrir")}</td></tr>`).join("") : '<tr><td colspan="3">Aucun élément dans cette catégorie.</td></tr>'}</tbody></table></div>
       </div>`;
   }
 }
@@ -1042,6 +1073,7 @@ function renderView() {
    5. ACTIONS & FORMULAIRES
    ========================================================= */
 window.setMeetingFilter = function (t) { meetingFilter = t; renderView(); };
+window.setDocCategoryFilter = function (cat) { docCategoryFilter = cat; renderView(); };
 window.setMatchFilter = function (f) { matchResultFilter = f; renderView(); };
 
 window.openJoueurDossier = function (code) {
@@ -1064,6 +1096,7 @@ window.saveJoueurDossier = function (e) {
   const dateExtrait = String(f.get("dateExtrait") || "");
   const extraitOk = isExtraitMoinsDe6Mois(dateExtrait);
   const autorisationParent = f.get("autorisationParent") === "on";
+  const dossierDrive = String(f.get("dossierDrive") || "").trim();
   const scans = {
     photo: String(f.get("scanPhoto") || "").trim(),
     extraitNaissance: String(f.get("scanExtrait") || "").trim(),
@@ -1072,13 +1105,14 @@ window.saveJoueurDossier = function (e) {
     pieceScolaire: String(f.get("scanScolaire") || "").trim(),
     pieceIdentiteParent: String(f.get("scanParentId") || "").trim()
   };
-  const tousScansOk = Object.values(scans).every(Boolean);
+  const tousScansOk = Boolean(dossierDrive) || Object.values(scans).every(Boolean);
 
   j.parentNom = String(f.get("parentNom") || "").trim();
   j.parentTel = String(f.get("parentTel") || "").trim();
   j.dateExtrait = dateExtrait;
   j.extraitOk = extraitOk;
   j.autorisationParent = autorisationParent;
+  j.dossierDrive = dossierDrive;
   j.scans = scans;
   j.docsOk = tousScansOk && extraitOk && autorisationParent;
 
@@ -1179,6 +1213,7 @@ window.addAcademicienComplet = function (e) {
   }
   const dateExtrait = String(f.get("dateExtrait") || "");
   const extraitOk = isExtraitMoinsDe6Mois(dateExtrait);
+  const dossierDrive = String(f.get("dossierDrive") || "").trim();
   const scans = {
     photo: String(f.get("scanPhoto") || "").trim(),
     extraitNaissance: String(f.get("scanExtrait") || "").trim(),
@@ -1187,7 +1222,7 @@ window.addAcademicienComplet = function (e) {
     pieceScolaire: String(f.get("scanScolaire") || "").trim(),
     pieceIdentiteParent: String(f.get("scanParentId") || "").trim()
   };
-  const tousScansOk = Object.values(scans).every(Boolean);
+  const tousScansOk = Boolean(dossierDrive) || Object.values(scans).every(Boolean);
   const code = "EFAM-" + String(db.joueurs.length + 1).padStart(3, "0");
   const moy = Number(f.get("moyenne"));
 
@@ -1208,6 +1243,7 @@ window.addAcademicienComplet = function (e) {
     autorisationParent: true,
     dateExtrait,
     extraitOk,
+    dossierDrive,
     scans,
     docsOk: tousScansOk && extraitOk
   });

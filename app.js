@@ -11,6 +11,8 @@ const FIREBASE_CONFIG = {
   appId: "1:565084347172:web:0985d79f27f59870a0f1b1"
 };
 
+const DRIVE_UPLOAD_URL = "https://drive.google.com/drive/my-drive";
+
 let fbDb = null;
 const isFirebaseConfigured =
   window.firebase &&
@@ -51,6 +53,7 @@ let activeTab = "president";
 let loginRole = "bureau";
 let meetingFilter = "Parents";
 let matchResultFilter = "ALL";
+let editingJoueurCode = null;
 
 const DEFAULT_DB = {
   security: { ...DEFAULT_SECURITY },
@@ -281,6 +284,7 @@ document.getElementById("loginForm").addEventListener("submit", (e) => {
     currentUser = { role: "staff", name };
   }
 
+  editingJoueurCode = null;
   matchResultFilter = "ALL";
   activeTab = getTabs()[0].id;
   document.getElementById("loginScreen").classList.add("hidden");
@@ -293,6 +297,7 @@ document.getElementById("loginForm").addEventListener("submit", (e) => {
 
 document.getElementById("logoutBtn").addEventListener("click", () => {
   currentUser = null;
+  editingJoueurCode = null;
   unlockedPostes.clear();
   document.getElementById("bureauMasterCode").value = "";
   document.getElementById("appShell").classList.add("hidden");
@@ -345,6 +350,7 @@ function renderNav() {
 
 window.switchTab = function (id) {
   activeTab = id;
+  editingJoueurCode = null;
   renderNav();
   renderView();
 };
@@ -370,6 +376,32 @@ function passwordFieldHtml(id, placeholder, extraAttrs = "") {
       <button type="button" class="toggle-eye" onclick="togglePwd('${id}', this)" title="Afficher / masquer">👁</button>
     </div>`;
 }
+
+function driveScanFieldHtml(inputName, placeholder, value = "", labelText = "") {
+  const safeVal = escapeHtml(value || "");
+  const safePh = escapeHtml(placeholder);
+  const safeLabel = escapeHtml(labelText || placeholder);
+  return `
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+      <input name="${escapeHtml(inputName)}" value="${safeVal}" placeholder="${safePh}" style="flex:1;min-width:190px;" />
+      <button class="btn-sm" type="button" onclick="openUploadDrive('${escapeHtml(inputName)}', '${safeLabel}')">Upload Drive</button>
+    </div>`;
+}
+
+window.openUploadDrive = function (inputName, labelText) {
+  window.open(DRIVE_UPLOAD_URL, "_blank", "noopener");
+  const pasted = window.prompt(
+    `1) Déposez le scan (${labelText}) dans Google Drive qui vient de s'ouvrir.\n2) Copiez le lien de partage et collez-le ici (ou laissez vide pour coller manuellement) :`
+  );
+  if (pasted && pasted.trim()) {
+    const formInputs = document.querySelectorAll(`form input[name="${inputName}"]`);
+    const targetInput = formInputs[formInputs.length - 1];
+    if (targetInput) {
+      targetInput.value = pasted.trim();
+      targetInput.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }
+};
 
 function requirePoste(posteKey, renderFn) {
   if (unlockedPostes.has(posteKey)) return renderFn();
@@ -529,7 +561,7 @@ function renderView() {
     return;
   }
 
-  /* ===== TRÉSORIER (Entrées, Sorties, Décaissements, Reçus/Décharges) ===== */
+  /* ===== TRÉSORIER ===== */
   if (activeTab === "tresorier") {
     box.innerHTML = requirePoste("tresorier", () => {
       const mvt = db.tresorerieMouvements || [];
@@ -553,7 +585,7 @@ function renderView() {
             <input name="motif" placeholder="Motif (ex: Achat ballons)" required />
             <input name="montant" type="number" placeholder="Montant (FCFA)" required />
             <input name="pieceRef" placeholder="N° Reçu / Décharge" />
-            <input name="lienJustificatif" placeholder="Lien scan reçu/décharge (https://...)" />
+            ${driveScanFieldHtml("lienJustificatif", "Lien scan reçu/décharge (https://...)", "", "Reçu / Décharge")}
             <button class="btn-primary" type="submit">+ Enregistrer</button>
           </form>
           <div class="table-wrap"><table>
@@ -578,7 +610,7 @@ function renderView() {
             <input name="demandeur" placeholder="Demandeur (ex: Coach)" required />
             <input name="motif" placeholder="Objet de la dépense" required />
             <input name="montant" type="number" placeholder="Montant (FCFA)" required />
-            <input name="lienDecharge" placeholder="Lien décharge signée (https://...)" />
+            ${driveScanFieldHtml("lienDecharge", "Lien décharge signée (https://...)", "", "Décharge signée")}
             <button class="btn-primary" type="submit">+ Soumettre demande</button>
           </form>
           <div class="table-wrap"><table>
@@ -670,7 +702,7 @@ function renderView() {
     return;
   }
 
-  /* ===== ESPACE PRIVÉ PARTENAIRES & SPONSORS (ISOLÉ DU BUREAU) ===== */
+  /* ===== ESPACE PRIVÉ PARTENAIRES & SPONSORS ===== */
   if (activeTab === "espace_partenaire") {
     const mine = db.sponsors.filter((s) => s.nom.toLowerCase().includes(currentUser.name.toLowerCase()));
     const donsMine = db.dons.filter((d) => d.donateur.toLowerCase().includes(currentUser.name.toLowerCase()));
@@ -734,7 +766,7 @@ function renderView() {
         <div class="panel-header"><h3>Envoyer un message ou justificatif au Bureau</h3></div>
         <form class="inline-form" onsubmit="addContribution(event)">
           <select name="type"><option>Message Partenaire / Sponsor</option><option>Justificatif / Don</option><option>Demande de visibilité</option></select>
-          <input name="message" placeholder="Votre message ou lien Drive..." required />
+          ${driveScanFieldHtml("message", "Votre message ou lien Drive...", "", "Justificatif / Message")}
           <button class="btn-primary" type="submit">Envoyer</button>
         </form>
         <div class="table-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Message</th><th>Statut</th></tr></thead>
@@ -795,13 +827,42 @@ function renderView() {
     return;
   }
 
-  /* ===== JOUEURS & ACADÉMICIENS (6 SCANS + AUTORISATION PARENTALE) ===== */
+  /* ===== JOUEURS & ACADÉMICIENS (6 SCANS + UPLOAD DRIVE + ÉDITION DOSSIER) ===== */
   if (activeTab === "joueurs" || activeTab === "effectifs") {
     const canEdit = currentUser.role !== "fondateur" && currentUser.role !== "partenaire";
     const blessesEnCours = db.blessures.filter((b) => b.statut !== "Apte");
+    const joueurEnEdition = canEdit && editingJoueurCode
+      ? db.joueurs.find((x) => x.code === editingJoueurCode)
+      : null;
+
+    const dossierEditorHtml = joueurEnEdition ? `
+      <div class="panel" style="border:1px solid #d1d5db;background:#f9fafb;margin-bottom:14px;">
+        <div class="panel-header">
+          <h3>Dossier & Scans : ${escapeHtml(joueurEnEdition.code)} — ${escapeHtml(joueurEnEdition.nom)} ${escapeHtml(joueurEnEdition.prenoms)}</h3>
+          <button class="btn-sm" type="button" onclick="closeJoueurDossier()">Fermer</button>
+        </div>
+        <form class="inline-form" onsubmit="saveJoueurDossier(event)">
+          <input type="hidden" name="code" value="${escapeHtml(joueurEnEdition.code)}" />
+          <input name="parentNom" value="${escapeHtml(joueurEnEdition.parentNom || "")}" placeholder="Nom du parent" required />
+          <input name="parentTel" value="${escapeHtml(joueurEnEdition.parentTel || "")}" placeholder="Tél. du parent" required />
+          <input name="dateExtrait" type="date" value="${escapeHtml(joueurEnEdition.dateExtrait || "")}" required />
+          ${driveScanFieldHtml("scanPhoto", "Lien Photo (https://...)", (joueurEnEdition.scans && joueurEnEdition.scans.photo) || "", "Photo")}
+          ${driveScanFieldHtml("scanExtrait", "Lien Extrait < 6 mois", (joueurEnEdition.scans && joueurEnEdition.scans.extraitNaissance) || "", "Extrait < 6 mois")}
+          ${driveScanFieldHtml("scanBulletin", "Lien Bulletin scolaire", (joueurEnEdition.scans && joueurEnEdition.scans.bulletin) || "", "Bulletin scolaire")}
+          ${driveScanFieldHtml("scanSante", "Lien Bilan de santé", (joueurEnEdition.scans && joueurEnEdition.scans.bilanSante) || "", "Bilan de santé")}
+          ${driveScanFieldHtml("scanScolaire", "Lien Pièce scolaire", (joueurEnEdition.scans && joueurEnEdition.scans.pieceScolaire) || "", "Pièce scolaire")}
+          ${driveScanFieldHtml("scanParentId", "Lien Pièce ID parent", (joueurEnEdition.scans && joueurEnEdition.scans.pieceIdentiteParent) || "", "Pièce ID parent")}
+          <label style="display:flex;align-items:center;gap:6px;font-size:0.85rem;">
+            <input type="checkbox" name="autorisationParent" ${joueurEnEdition.autorisationParent ? "checked" : ""} /> Autorisation parentale signée
+          </label>
+          <button class="btn-primary" type="submit">Enregistrer le dossier</button>
+        </form>
+      </div>` : "";
+
     box.innerHTML = `
       <div class="panel">
         <div class="panel-header"><h3>Effectifs & Dossiers des Académiciens (${db.joueurs.length})</h3></div>
+        ${dossierEditorHtml}
         ${canEdit ? `
         <form class="inline-form" onsubmit="addAcademicienComplet(event)" style="margin-bottom:14px;">
           <input name="nom" placeholder="Nom" required />
@@ -815,19 +876,19 @@ function renderView() {
           <input name="parentNom" placeholder="Nom du parent" required />
           <input name="parentTel" placeholder="Tél. du parent" required />
           <input name="dateExtrait" type="date" title="Date de l'extrait de naissance (doit avoir moins de 6 mois)" required />
-          <input name="scanPhoto" placeholder="Lien scan Photo (https://...)" />
-          <input name="scanExtrait" placeholder="Lien scan Extrait < 6 mois" />
-          <input name="scanBulletin" placeholder="Lien scan Bulletin scolaire" />
-          <input name="scanSante" placeholder="Lien scan Bilan de santé" />
-          <input name="scanScolaire" placeholder="Lien scan Pièce scolaire" />
-          <input name="scanParentId" placeholder="Lien scan Pièce ID parent" />
+          ${driveScanFieldHtml("scanPhoto", "Lien scan Photo (https://...)", "", "Photo")}
+          ${driveScanFieldHtml("scanExtrait", "Lien scan Extrait < 6 mois", "", "Extrait < 6 mois")}
+          ${driveScanFieldHtml("scanBulletin", "Lien scan Bulletin scolaire", "", "Bulletin scolaire")}
+          ${driveScanFieldHtml("scanSante", "Lien scan Bilan de santé", "", "Bilan de santé")}
+          ${driveScanFieldHtml("scanScolaire", "Lien scan Pièce scolaire", "", "Pièce scolaire")}
+          ${driveScanFieldHtml("scanParentId", "Lien scan Pièce ID parent", "", "Pièce ID parent")}
           <label style="display:flex;align-items:center;gap:6px;font-size:0.85rem;">
             <input type="checkbox" name="autorisationParent" required /> Autorisation parentale signée
           </label>
           <button class="btn-primary" type="submit">+ Inscrire académicien</button>
         </form>` : ""}
         <div class="table-wrap"><table>
-          <thead><tr><th>Code</th><th>Nom</th><th>Cat.</th><th>Parent</th><th>Extrait (&lt;6m)</th><th>Scans (6 docs)</th><th>Scolaire</th><th>Dossier</th></tr></thead>
+          <thead><tr><th>Code</th><th>Nom</th><th>Cat.</th><th>Parent</th><th>Extrait (&lt;6m)</th><th>Scans (6 docs)</th><th>Scolaire</th><th>Dossier</th>${canEdit ? "<th>Action</th>" : ""}</tr></thead>
           <tbody>${db.joueurs.map((j) => {
             const sc = j.scans || {};
             const countScans = ["photo", "extraitNaissance", "bulletin", "bilanSante", "pieceScolaire", "pieceIdentiteParent"].filter((k) => Boolean(sc[k])).length;
@@ -842,6 +903,7 @@ function renderView() {
               <td><span class="badge ${countScans === 6 ? "badge-green" : "badge-gold"}">${countScans}/6</span></td>
               <td><span class="badge ${j.moyenne < 10 ? "badge-red" : "badge-gold"}">${j.moyenne}/20</span></td>
               <td><span class="badge ${j.docsOk ? "badge-green" : "badge-red"}">${j.docsOk ? "Complet" : "Incomplet"}</span></td>
+              ${canEdit ? `<td><button class="btn-sm" type="button" onclick="openJoueurDossier('${escapeHtml(j.code)}')">Dossier</button></td>` : ""}
             </tr>`;
           }).join("")}</tbody>
         </table></div>
@@ -934,7 +996,7 @@ function renderView() {
         <div class="panel-header"><h3>Donner une information au Bureau</h3></div>
         <form class="inline-form" onsubmit="addContribution(event)">
           <select name="type"><option>Signalement joueur</option><option>Info cotisation / don</option><option>Proposition / Réunion</option></select>
-          <input name="message" placeholder="Votre information ou observation..." required />
+          ${driveScanFieldHtml("message", "Votre information ou lien Drive...", "", "Information / Justificatif")}
           <button class="btn-primary" type="submit">Envoyer au Bureau</button>
         </form>
         <div class="table-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Message</th><th>Statut</th></tr></thead>
@@ -964,7 +1026,7 @@ function renderView() {
             <option>Lieu</option>
             <option>Autre</option>
           </select>
-          <input name="lien" placeholder="Lien Google Drive (https://...)" required />
+          ${driveScanFieldHtml("lien", "Lien Google Drive (https://...)", "", "Document Drive")}
           <button class="btn-primary" type="submit">+ Enregistrer le lien</button>
         </form>
       </div>
@@ -981,6 +1043,49 @@ function renderView() {
    ========================================================= */
 window.setMeetingFilter = function (t) { meetingFilter = t; renderView(); };
 window.setMatchFilter = function (f) { matchResultFilter = f; renderView(); };
+
+window.openJoueurDossier = function (code) {
+  editingJoueurCode = code;
+  renderView();
+};
+
+window.closeJoueurDossier = function () {
+  editingJoueurCode = null;
+  renderView();
+};
+
+window.saveJoueurDossier = function (e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const code = String(f.get("code") || "");
+  const j = (db.joueurs || []).find((x) => x.code === code);
+  if (!j) return;
+
+  const dateExtrait = String(f.get("dateExtrait") || "");
+  const extraitOk = isExtraitMoinsDe6Mois(dateExtrait);
+  const autorisationParent = f.get("autorisationParent") === "on";
+  const scans = {
+    photo: String(f.get("scanPhoto") || "").trim(),
+    extraitNaissance: String(f.get("scanExtrait") || "").trim(),
+    bulletin: String(f.get("scanBulletin") || "").trim(),
+    bilanSante: String(f.get("scanSante") || "").trim(),
+    pieceScolaire: String(f.get("scanScolaire") || "").trim(),
+    pieceIdentiteParent: String(f.get("scanParentId") || "").trim()
+  };
+  const tousScansOk = Object.values(scans).every(Boolean);
+
+  j.parentNom = String(f.get("parentNom") || "").trim();
+  j.parentTel = String(f.get("parentTel") || "").trim();
+  j.dateExtrait = dateExtrait;
+  j.extraitOk = extraitOk;
+  j.autorisationParent = autorisationParent;
+  j.scans = scans;
+  j.docsOk = tousScansOk && extraitOk && autorisationParent;
+
+  editingJoueurCode = null;
+  saveDB();
+  renderView();
+};
 
 window.updatePosteCode = function (e) {
   e.preventDefault();
@@ -1049,6 +1154,7 @@ window.resetDatabase = function (e) {
     contributions: []
   };
 
+  editingJoueurCode = null;
   saveDB();
   e.target.reset();
   msg.style.color = "#15803d";

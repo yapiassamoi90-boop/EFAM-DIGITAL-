@@ -68,84 +68,20 @@ let editingSponsorIdx = null;
 
 const DEFAULT_DB = {
   security: { ...DEFAULT_SECURITY },
-  joueurs: [
-    {
-      code: "EFAM-001", nom: "Kouamé", prenoms: "Yao Junior", categorie: "U17",
-      poste: "Attaquant", ecole: "Lycée Moderne 1", classe: "3e",
-      presence: 88, moyenne: 12.5, tendance: "Progrès", statut: "Apte",
-      parentNom: "Kouamé Yao", parentTel: "0700000001", autorisationParent: true,
-      dateExtrait: "2026-10-15", extraitOk: true,
-      dossierDrive: "https://drive.google.com/",
-      scans: {
-        photo: "https://drive.google.com/",
-        extraitNaissance: "https://drive.google.com/",
-        bulletin: "https://drive.google.com/",
-        bilanSante: "https://drive.google.com/",
-        pieceScolaire: "https://drive.google.com/",
-        pieceIdentiteParent: "https://drive.google.com/"
-      },
-      docsOk: true
-    },
-    {
-      code: "EFAM-002", nom: "Koné", prenoms: "Ibrahim", categorie: "U15",
-      poste: "Milieu", ecole: "Collège Espoir", classe: "5e",
-      presence: 64, moyenne: 9.2, tendance: "Baisse", statut: "En soins",
-      parentNom: "Koné Moussa", parentTel: "0700000002", autorisationParent: false,
-      dateExtrait: "2025-05-10", extraitOk: false,
-      dossierDrive: "",
-      scans: {
-        photo: "", extraitNaissance: "", bulletin: "",
-        bilanSante: "", pieceScolaire: "", pieceIdentiteParent: ""
-      },
-      docsOk: false
-    }
-  ],
-  blessures: [
-    { joueur: "EFAM-002 Koné Ibrahim", type: "Entorse cheville", lieu: "CHR Bouaflé", cout: 25000, retour: "2027-01-10", statut: "En soins", autorise: false }
-  ],
-  transferts: [
-    { sens: "Arrivée", joueur: "EFAM-001 Kouamé Yao Junior", club: "École Quartier", date: "2024-09-10", indemnite: 0, revente: 0 }
-  ],
-  scolaire: [
-    { trimestre: "T1 2026-2027", joueur: "EFAM-001 Kouamé Yao Junior", ecole: "Lycée Moderne 1", classe: "3e", moyenne: 12.5, tendance: "Progrès" },
-    { trimestre: "T1 2026-2027", joueur: "EFAM-002 Koné Ibrahim", ecole: "Collège Espoir", classe: "5e", moyenne: 9.2, tendance: "Baisse" }
-  ],
-  matchs: [
-    { date: "2026-12-20", categorie: "U17", adversaire: "AS Bouaflé", score: "3 - 1", resultat: "V", statut: "Terminé" }
-  ],
-  performances: [
-    { joueur: "EFAM-001 Kouamé Yao Junior", categorie: "U17", minutes: 540, buts: 6, passes: 3, note: 8.1 }
-  ],
-  cotisations: [
-    { fondateur: "Kouassi Jean", promis: 100000, verse: 75000, mois: "Décembre 2026" },
-    { fondateur: "Akaffou Franck", promis: 150000, verse: 150000, mois: "Décembre 2026" }
-  ],
-  tresorerieMouvements: [
-    { date: "2026-12-15", type: "Entrée", motif: "Subvention démarrage", montant: 300000, pieceRef: "REC-001", lienJustificatif: "https://drive.google.com/" },
-    { date: "2026-12-18", type: "Sortie", motif: "Achat pharmacie U17", montant: 45000, pieceRef: "DEC-001", lienJustificatif: "https://drive.google.com/" }
-  ],
-  decaissements: [
-    { date: "2026-12-22", demandeur: "Coach Tonan", motif: "Transport match amical", montant: 50000, statut: "En attente", validePar: "", lienDecharge: "" }
-  ],
-  sponsors: [
-    { categorie: "Sponsor", nom: "Atelier Sport Plus", montant: 500000, duree: "12 mois", echeance: "2027-06-30", visibilite: "Maillot" },
-    { categorie: "Partenaire", nom: "Mairie de Bouaflé", montant: 0, duree: "24 mois", echeance: "2028-01-01", visibilite: "Convention terrain" }
-  ],
-  dons: [
-    { date: "2026-12-01", donateur: "M. Diallo", nature: "10 ballons", quantite: 10, valeur: 120000, remercie: true }
-  ],
-  reunions: [
-    { type: "Parents", date: "2026-12-10", objet: "Suivi scolaire T1", presents: "18 parents", decisions: "Soutien U15" },
-    { type: "Fondateurs", date: "2026-12-18", objet: "AG Saison 2027", presents: "14 fondateurs", decisions: "Budget adopté" }
-  ],
-  objectifs: [
-    { domaine: "Scolaire", titre: "80% des académiciens > 10/20", responsable: "SG", echeance: "2027-07-01", avancement: 65 }
-  ],
-  documents: [
-    { titre: "Statuts EFAM FC", categorie: "Administratif", lien: "https://drive.google.com/" },
-    { titre: "Stade Municipal Bouaflé", categorie: "Lieu", lien: "Mar-Jeu 15h30 • Bon état" },
-    { titre: "Photos U17 vs AS Bouaflé", categorie: "Photos", lien: "https://drive.google.com/" }
-  ],
+  joueurs: [],
+  blessures: [],
+  transferts: [],
+  scolaire: [],
+  matchs: [],
+  performances: [],
+  cotisations: [],
+  tresorerieMouvements: [],
+  decaissements: [],
+  sponsors: [],
+  dons: [],
+  reunions: [],
+  objectifs: [],
+  documents: [],
   contributions: []
 };
 
@@ -308,7 +244,6 @@ function populatePartenaireSuggestions() {
 
   const names = new Set();
   (db.sponsors || []).forEach((s) => s && s.nom && names.add(String(s.nom).trim()));
-  (db.dons || []).forEach((d) => d && d.donateur && names.add(String(d.donateur).trim()));
 
   let listEl = document.getElementById("partenaireSuggestions");
   if (!listEl && names.size) {
@@ -329,7 +264,7 @@ function populatePartenaireSuggestions() {
 
   const currentVal = input.value;
   listEl.innerHTML =
-    `<option value="">— Choisir une structure enregistrée (optionnel) —</option>` +
+    `<option value="">— Choisir un sponsor / partenaire enregistré (optionnel) —</option>` +
     Array.from(names)
       .sort((a, b) => a.localeCompare(b, "fr"))
       .map((n) => `<option value="${escapeHtml(n)}" ${n === currentVal ? "selected" : ""}>${escapeHtml(n)}</option>`)
@@ -732,7 +667,7 @@ function renderView() {
       <div class="panel">
         <div class="panel-header"><h3>Blessures & Santé (Autorisation médicale bloquante)</h3></div>
         <form class="inline-form" onsubmit="addBlessure(event)">
-          <input name="joueur" placeholder="Joueur (ex: EFAM-002 Koné)" required />
+          <input name="joueur" placeholder="Code & Nom joueur" required />
           <input name="type" placeholder="Type blessure" required />
           <input name="lieu" placeholder="Lieu de soins" required />
           <input name="cout" type="number" placeholder="Coût (FCFA)" required />
@@ -808,7 +743,7 @@ function renderView() {
           <form class="inline-form" onsubmit="addMouvementTreso(event)">
             <input name="date" type="date" required />
             <select name="type"><option value="Entrée">Entrée</option><option value="Sortie">Sortie</option></select>
-            <input name="motif" placeholder="Motif (ex: Achat ballons)" required />
+            <input name="motif" placeholder="Motif" required />
             <input name="montant" type="number" placeholder="Montant (FCFA)" required />
             <input name="pieceRef" placeholder="N° Reçu / Décharge" />
             ${driveScanFieldHtml("lienJustificatif", "Lien scan reçu/décharge (https://...)", "", "Reçu / Décharge")}
@@ -833,7 +768,7 @@ function renderView() {
           <div class="panel-header"><h3>Décisions de décaissements</h3></div>
           <form class="inline-form" onsubmit="addDecaissement(event)">
             <input name="date" type="date" required />
-            <input name="demandeur" placeholder="Demandeur (ex: Coach)" required />
+            <input name="demandeur" placeholder="Demandeur" required />
             <input name="motif" placeholder="Objet de la dépense" required />
             <input name="montant" type="number" placeholder="Montant (FCFA)" required />
             ${driveScanFieldHtml("lienDecharge", "Lien décharge signée (https://...)", "", "Décharge signée")}
@@ -860,7 +795,7 @@ function renderView() {
           <div class="panel-header"><h3>Fondateurs & Cotisations</h3></div>
           <form class="inline-form" onsubmit="addCotisation(event)">
             <input name="fondateur" placeholder="Nom fondateur" required />
-            <input name="mois" placeholder="Mois (ex: Janvier 2027)" required />
+            <input name="mois" placeholder="Mois" required />
             <input name="promis" type="number" placeholder="Promis (FCFA)" required />
             <input name="verse" type="number" placeholder="Versé (FCFA)" required />
             <button class="btn-primary" type="submit">+ Enregistrer</button>
@@ -882,7 +817,7 @@ function renderView() {
             </select>
             <input name="nom" value="${escapeHtml(spEdit ? spEdit.nom : "")}" placeholder="Nom de la structure" required />
             <input name="montant" type="number" min="0" value="${spEdit ? Number(spEdit.montant || 0) : ""}" placeholder="Montant (FCFA)" required />
-            <input name="duree" value="${escapeHtml(spEdit ? spEdit.duree : "")}" placeholder="Durée (ex: 12 mois)" required />
+            <input name="duree" value="${escapeHtml(spEdit ? spEdit.duree : "")}" placeholder="Durée" required />
             <input name="echeance" type="date" value="${escapeHtml(spEdit ? spEdit.echeance : "")}" required />
             <input name="visibilite" value="${escapeHtml(spEdit ? spEdit.visibilite : "")}" placeholder="Visibilité / Appui" required />
             <button class="btn-primary" type="submit">${spEdit ? "Mettre à jour" : "+ Ajouter"}</button>
@@ -952,7 +887,7 @@ function renderView() {
       <div class="panel" style="border:1px solid #fecaca;background:#fef2f2;">
         <div class="panel-header"><h3 style="color:#b91c1c;">Zone critique : Remise à zéro de la base</h3></div>
         <p style="font-size:0.88rem;color:#7f1d1d;margin-bottom:12px;">
-          Efface toutes les données de démonstration sur cet appareil et sur Firebase. Les codes d'accès sont conservés.
+          Efface toutes les données sur cet appareil et sur Firebase. Les codes d'accès sont conservés.
         </p>
         <form onsubmit="resetDatabase(event)" style="display:grid;gap:12px;max-width:440px;">
           <div class="form-group">
@@ -1314,7 +1249,7 @@ function renderView() {
       <div class="panel">
         <div class="panel-header"><h3>Ajouter un document, photo, maillot ou vidéo (Drive)</h3></div>
         <form class="inline-form" onsubmit="addDocument(event)">
-          <input name="titre" placeholder="Titre (ex. Photos match U17, Maillots 2027)" required />
+          <input name="titre" placeholder="Titre" required />
           <select name="categorie">
             <option>Administratif</option>
             <option>Photos</option>

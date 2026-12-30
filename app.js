@@ -12,6 +12,7 @@ const FIREBASE_CONFIG = {
 };
 
 const DRIVE_UPLOAD_URL = "https://drive.google.com/drive/my-drive";
+const CATEGORIES_EFAM = ["U10", "U12", "U14", "U15", "U17", "U19"];
 
 let fbDb = null;
 const isFirebaseConfigured =
@@ -146,6 +147,12 @@ if (!db.decaissements) db.decaissements = [];
 
 function getCode(key) {
   return (db.security && db.security[key]) || DEFAULT_SECURITY[key];
+}
+
+function categoryOptionsHtml(selected = "U10") {
+  return CATEGORIES_EFAM
+    .map((cat) => `<option value="${cat}" ${cat === selected ? "selected" : ""}>${cat}</option>`)
+    .join("");
 }
 
 function isExtraitMoinsDe6Mois(dateStr) {
@@ -910,7 +917,7 @@ function renderView() {
         <form class="inline-form" onsubmit="addAcademicienComplet(event)" style="margin-bottom:14px;">
           <input name="nom" placeholder="Nom" required />
           <input name="prenoms" placeholder="Prénoms" required />
-          <select name="categorie"><option>U13</option><option>U15</option><option>U17</option><option>U19</option></select>
+          <select name="categorie">${categoryOptionsHtml("U10")}</select>
           <input name="poste" placeholder="Poste" required />
           <input name="ecole" placeholder="École" required />
           <input name="classe" placeholder="Classe" required />
@@ -981,7 +988,7 @@ function renderView() {
         ${canEdit ? `
         <form class="inline-form" onsubmit="addMatch(event)">
           <input name="date" type="date" required />
-          <select name="categorie"><option>U13</option><option>U15</option><option>U17</option><option>U19</option></select>
+          <select name="categorie">${categoryOptionsHtml("U10")}</select>
           <input name="adversaire" placeholder="Adversaire" required />
           <input name="score" placeholder="Score (ex: 2-1)" required />
           <select name="resultat"><option value="V">Victoire</option><option value="N">Nul</option><option value="D">Défaite</option></select>

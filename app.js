@@ -13,6 +13,14 @@ const FIREBASE_CONFIG = {
 
 const DRIVE_UPLOAD_URL = "https://drive.google.com/drive/my-drive";
 const CATEGORIES_EFAM = ["U10", "U12", "U14", "U15", "U17", "U19"];
+const SCAN_KEYS = [
+  { key: "photo", label: "Photo de l'enfant", input: "scanPhoto" },
+  { key: "extraitNaissance", label: "Extrait < 6 mois", input: "scanExtrait" },
+  { key: "bulletin", label: "Bulletin scolaire", input: "scanBulletin" },
+  { key: "bilanSante", label: "Bilan de santé", input: "scanSante" },
+  { key: "pieceScolaire", label: "Pièce scolaire", input: "scanScolaire" },
+  { key: "pieceIdentiteParent", label: "Pièce ID parent", input: "scanParentId" }
+];
 
 let fbDb = null;
 const isFirebaseConfigured =
@@ -163,6 +171,114 @@ function isExtraitMoinsDe6Mois(dateStr) {
   limite.setMonth(limite.getMonth() - 6);
   return d >= limite;
 }
+
+function isDirectPiece(val) {
+  return typeof val === "string" && (val.startsWith("data:image/") || val.startsWith("data:application/pdf"));
+}
+
+function compressImageFile(file, maxWidth = 850, quality = 0.72) {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith("image/")) {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / (img.width || maxWidth));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round((img.width || maxWidth) * scale));
+        canvas.height = Math.max(1, Math.round((img.height || maxWidth) * scale));
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = reject;
+      img.src = String(reader.result || "");
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+window.handlePieceFileChange = async function (inputEl, hiddenName, labelText) {
+  const file = inputEl && inputEl.files && inputEl.files[0];
+  if (!file) return;
+
+  if (file.type === "application/pdf" && file.size > 900 * 1024) {
+    window.alert("PDF trop lourd (> 900 Ko) pour un aperçu direct. Préférez un scan image ou un lien Drive.");
+    inputEl.value = "";
+    return;
+  }
+
+  try {
+    const dataUrl = await compressImageFile(file, 850, 0.72);
+    if (dataUrl.length > 1400000) {
+      window.alert("Fichier encore trop volumineux après compression. Choisissez un fichier plus léger ou un lien Drive.");
+      inputEl.value = "";
+      return;
+    }
+    const form = inputEl.closest("form");
+    const hidden = form ? form.querySelector(`input[name="${hiddenName}"]`) : null;
+    if (hidden) {
+      hidden.value = dataUrl;
+      hidden.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    const status = form ? form.querySelector(`[data-piece-status="${hiddenName}"]`) : null;
+    if (status) {
+      status.textContent = `✓ ${labelText} prêt (${Math.round(dataUrl.length / 1024)} Ko)`;
+      status.style.color = "#15803d";
+    }
+  } catch (err) {
+    window.alert("Impossible de lire ce fichier.");
+  }
+};
+
+window.previewPieceDirect = function (titre, source) {
+  if (!source) return;
+  const existing = document.getElementById("piecePreviewModal");
+  if (existing) existing.remove();
+
+  const isPdf = source.startsWith("data:application/pdf") || /\.pdf($|\?)/i.test(source);
+  const isHttp = /^https?:\/\//i.test(source);
+  const bodyHtml = isPdf
+    ? `<iframe src="${escapeHtml(source)}" style="width:100%;height:70vh;border:0;border-radius:8px;"></iframe>`
+    : isHttp && !/\.(jpg|jpeg|png|webp|gif)($|\?)/i.test(source)
+      ? `<p style="margin:12px 0;">Lien externe : <a href="${escapeHtml(source)}" target="_blank" rel="noopener">${escapeHtml(source)}</a></p>`
+      : `<img src="${escapeHtml(source)}" alt="${escapeHtml(titre)}" style="max-width:100%;max-height:70vh;display:block;margin:0 auto;border-radius:8px;" />`;
+
+  const modal = document.createElement("div");
+  modal.id = "piecePreviewModal";
+  modal.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.65);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px;";
+  modal.innerHTML = `
+    <div style="background:#fff;color:#111;max-width:820px;width:100%;border-radius:12px;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,0.35);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;">
+        <h4 style="margin:0;">${escapeHtml(titre)}</h4>
+        <button type="button" class="btn-sm" onclick="document.getElementById('piecePreviewModal').remove()">Fermer</button>
+      </div>
+      ${bodyHtml}
+    </div>`;
+  modal.addEventListener("click", (ev) => {
+    if (ev.target === modal) modal.remove();
+  });
+  document.body.appendChild(modal);
+};
+
+window.openJoueurPiecePreview = function (code, scanKey, labelText) {
+  const j = (db.joueurs || []).find((x) => x.code === code);
+  const src = j && j.scans ? j.scans[scanKey] : "";
+  if (!src) return;
+  if (/^https?:\/\//i.test(src) && !/\.(jpg|jpeg|png|webp|gif|pdf)($|\?)/i.test(src)) {
+    window.open(src, "_blank", "noopener,noreferrer");
+    return;
+  }
+  window.previewPieceDirect(`${code} — ${labelText}`, src);
+};
 
 window.togglePwd = function (inputId, btn) {
   const input = document.getElementById(inputId);
@@ -399,6 +515,23 @@ function driveScanFieldHtml(inputName, placeholder, value = "", labelText = "") 
     </div>`;
 }
 
+function directPieceFieldHtml(inputName, labelText, value = "") {
+  const safeVal = escapeHtml(value || "");
+  const hasDirect = isDirectPiece(value);
+  return `
+    <div style="border:1px solid #e5e7eb;border-radius:8px;padding:8px;background:#fff;min-width:240px;flex:1;">
+      <div style="font-size:0.82rem;font-weight:600;margin-bottom:4px;">${escapeHtml(labelText)}</div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <input type="file" accept="image/*,application/pdf" onchange="handlePieceFileChange(this, '${escapeHtml(inputName)}', '${escapeHtml(labelText)}')" style="font-size:0.78rem;max-width:185px;" />
+        <input type="hidden" name="${escapeHtml(inputName)}" value="${safeVal}" />
+        <button class="btn-sm" type="button" onclick="openUploadDrive('${escapeHtml(inputName)}', '${escapeHtml(labelText)}')">Lien Drive</button>
+      </div>
+      <div data-piece-status="${escapeHtml(inputName)}" style="font-size:0.76rem;margin-top:4px;color:${hasDirect ? "#15803d" : value ? "#2563eb" : "#6b7280"};">
+        ${hasDirect ? "✓ Pièce chargée (aperçu direct)" : value ? "Lien Drive enregistré" : "Aucune pièce"}
+      </div>
+    </div>`;
+}
+
 window.openUploadDrive = function (inputName, labelText) {
   try {
     window.open(DRIVE_UPLOAD_URL, "_blank", "noopener,noreferrer");
@@ -418,10 +551,15 @@ window.openUploadDrive = function (inputName, labelText) {
     return;
   }
   const inputs = Array.from(document.querySelectorAll(`form input[name="${inputName}"]`));
-  const targetInput = inputs.reverse().find((el) => el.offsetParent !== null) || inputs[0];
+  const targetInput = inputs.reverse().find((el) => el.closest("form")?.offsetParent !== null) || inputs[0];
   if (targetInput) {
     targetInput.value = clean;
     targetInput.dispatchEvent(new Event("change", { bubbles: true }));
+    const status = targetInput.closest("form")?.querySelector(`[data-piece-status="${inputName}"]`);
+    if (status) {
+      status.textContent = "Lien Drive enregistré";
+      status.style.color = "#2563eb";
+    }
   }
 };
 
@@ -876,7 +1014,7 @@ function renderView() {
     return;
   }
 
-  /* ===== JOUEURS & ACADÉMICIENS (DOSSIER DRIVE + 6 SCANS + ÉDITION DOSSIER) ===== */
+  /* ===== JOUEURS & ACADÉMICIENS (APERÇU DIRECT + DOSSIER DRIVE + 6 SCANS) ===== */
   if (activeTab === "joueurs" || activeTab === "effectifs") {
     const canEdit = currentUser.role !== "fondateur" && currentUser.role !== "partenaire";
     const blessesEnCours = db.blessures.filter((b) => b.statut !== "Apte");
@@ -884,10 +1022,22 @@ function renderView() {
       ? db.joueurs.find((x) => x.code === editingJoueurCode)
       : null;
 
+    const previewButtonsHtml = (j) => {
+      const sc = j.scans || {};
+      const btns = SCAN_KEYS
+        .filter((item) => Boolean(sc[item.key]))
+        .map((item) => `
+          <button class="btn-sm" type="button" onclick="openJoueurPiecePreview('${escapeHtml(j.code)}', '${item.key}', '${escapeHtml(item.label)}')">
+            ${escapeHtml(item.label.split(" ")[0])}
+          </button>`)
+        .join(" ");
+      return btns || `<span class="badge badge-red">Aucune pièce</span>`;
+    };
+
     const dossierEditorHtml = joueurEnEdition ? `
       <div class="panel" style="border:1px solid #d1d5db;background:#f9fafb;margin-bottom:14px;">
         <div class="panel-header">
-          <h3>Dossier & Scans : ${escapeHtml(joueurEnEdition.code)} — ${escapeHtml(joueurEnEdition.nom)} ${escapeHtml(joueurEnEdition.prenoms)}</h3>
+          <h3>Dossier & Pièces : ${escapeHtml(joueurEnEdition.code)} — ${escapeHtml(joueurEnEdition.nom)} ${escapeHtml(joueurEnEdition.prenoms)}</h3>
           <button class="btn-sm" type="button" onclick="closeJoueurDossier()">Fermer</button>
         </div>
         <form class="inline-form" onsubmit="saveJoueurDossier(event)">
@@ -895,13 +1045,8 @@ function renderView() {
           <input name="parentNom" value="${escapeHtml(joueurEnEdition.parentNom || "")}" placeholder="Nom du parent" required />
           <input name="parentTel" value="${escapeHtml(joueurEnEdition.parentTel || "")}" placeholder="Tél. du parent" required />
           <input name="dateExtrait" type="date" value="${escapeHtml(joueurEnEdition.dateExtrait || "")}" required />
-          ${driveScanFieldHtml("dossierDrive", "Lien unique sous-dossier Drive du joueur", joueurEnEdition.dossierDrive || "", "Dossier Drive joueur")}
-          ${driveScanFieldHtml("scanPhoto", "Lien Photo (https://...)", (joueurEnEdition.scans && joueurEnEdition.scans.photo) || "", "Photo")}
-          ${driveScanFieldHtml("scanExtrait", "Lien Extrait < 6 mois", (joueurEnEdition.scans && joueurEnEdition.scans.extraitNaissance) || "", "Extrait < 6 mois")}
-          ${driveScanFieldHtml("scanBulletin", "Lien Bulletin scolaire", (joueurEnEdition.scans && joueurEnEdition.scans.bulletin) || "", "Bulletin scolaire")}
-          ${driveScanFieldHtml("scanSante", "Lien Bilan de santé", (joueurEnEdition.scans && joueurEnEdition.scans.bilanSante) || "", "Bilan de santé")}
-          ${driveScanFieldHtml("scanScolaire", "Lien Pièce scolaire", (joueurEnEdition.scans && joueurEnEdition.scans.pieceScolaire) || "", "Pièce scolaire")}
-          ${driveScanFieldHtml("scanParentId", "Lien Pièce ID parent", (joueurEnEdition.scans && joueurEnEdition.scans.pieceIdentiteParent) || "", "Pièce ID parent")}
+          ${driveScanFieldHtml("dossierDrive", "Lien dossier Drive (optionnel)", joueurEnEdition.dossierDrive || "", "Dossier Drive joueur")}
+          ${SCAN_KEYS.map((item) => directPieceFieldHtml(item.input, item.label, (joueurEnEdition.scans && joueurEnEdition.scans[item.key]) || "")).join("")}
           <label style="display:flex;align-items:center;gap:6px;font-size:0.85rem;">
             <input type="checkbox" name="autorisationParent" ${joueurEnEdition.autorisationParent ? "checked" : ""} /> Autorisation parentale signée
           </label>
@@ -926,27 +1071,22 @@ function renderView() {
           <input name="parentNom" placeholder="Nom du parent" required />
           <input name="parentTel" placeholder="Tél. du parent" required />
           <input name="dateExtrait" type="date" title="Date de l'extrait de naissance (doit avoir moins de 6 mois)" required />
-          ${driveScanFieldHtml("dossierDrive", "Lien unique sous-dossier Drive du joueur (optionnel)", "", "Dossier Drive joueur")}
-          ${driveScanFieldHtml("scanPhoto", "Lien scan Photo (https://...)", "", "Photo")}
-          ${driveScanFieldHtml("scanExtrait", "Lien scan Extrait < 6 mois", "", "Extrait < 6 mois")}
-          ${driveScanFieldHtml("scanBulletin", "Lien scan Bulletin scolaire", "", "Bulletin scolaire")}
-          ${driveScanFieldHtml("scanSante", "Lien scan Bilan de santé", "", "Bilan de santé")}
-          ${driveScanFieldHtml("scanScolaire", "Lien scan Pièce scolaire", "", "Pièce scolaire")}
-          ${driveScanFieldHtml("scanParentId", "Lien scan Pièce ID parent", "", "Pièce ID parent")}
+          ${driveScanFieldHtml("dossierDrive", "Lien dossier Drive (optionnel)", "", "Dossier Drive joueur")}
+          ${SCAN_KEYS.map((item) => directPieceFieldHtml(item.input, item.label, "")).join("")}
           <label style="display:flex;align-items:center;gap:6px;font-size:0.85rem;">
             <input type="checkbox" name="autorisationParent" required /> Autorisation parentale signée
           </label>
           <button class="btn-primary" type="submit">+ Inscrire académicien</button>
         </form>` : ""}
         <div class="table-wrap"><table>
-          <thead><tr><th>Code</th><th>Nom</th><th>Cat.</th><th>Parent</th><th>Extrait (&lt;6m)</th><th>Scans (6 docs)</th><th>Scolaire</th><th>Dossier</th>${canEdit ? "<th>Action</th>" : ""}</tr></thead>
+          <thead><tr><th>Code</th><th>Nom</th><th>Cat.</th><th>Parent</th><th>Extrait (&lt;6m)</th><th>Pièces directes</th><th>Scolaire</th><th>Drive</th>${canEdit ? "<th>Action</th>" : ""}</tr></thead>
           <tbody>${db.joueurs.map((j) => {
             const sc = j.scans || {};
-            const countScans = ["photo", "extraitNaissance", "bulletin", "bilanSante", "pieceScolaire", "pieceIdentiteParent"].filter((k) => Boolean(sc[k])).length;
+            const countScans = SCAN_KEYS.filter((item) => Boolean(sc[item.key])).length;
             const extraitValide = j.extraitOk !== undefined ? j.extraitOk : isExtraitMoinsDe6Mois(j.dateExtrait);
-            const dossierBadge = j.dossierDrive
-              ? `<a href="${escapeHtml(j.dossierDrive)}" target="_blank" rel="noopener" class="badge badge-green">Ouvrir dossier</a>`
-              : `<span class="badge ${j.docsOk ? "badge-green" : "badge-red"}">${j.docsOk ? "Complet" : "Incomplet"}</span>`;
+            const driveBadge = j.dossierDrive
+              ? `<a href="${escapeHtml(j.dossierDrive)}" target="_blank" rel="noopener" class="badge badge-green">Drive</a>`
+              : `<span class="badge ${countScans === 6 ? "badge-green" : "badge-gold"}">${countScans}/6</span>`;
             return `
             <tr>
               <td><strong>${escapeHtml(j.code)}</strong></td>
@@ -954,9 +1094,9 @@ function renderView() {
               <td>${escapeHtml(j.categorie)}</td>
               <td>${escapeHtml(j.parentNom || "-")}<br><small>${escapeHtml(j.parentTel || "")}</small></td>
               <td><span class="badge ${extraitValide ? "badge-green" : "badge-red"}">${extraitValide ? "OK" : "Expiré / KO"}</span></td>
-              <td><span class="badge ${countScans === 6 ? "badge-green" : j.dossierDrive ? "badge-green" : "badge-gold"}">${j.dossierDrive && countScans < 6 ? "Dossier" : `${countScans}/6`}</span></td>
+              <td style="display:flex;gap:4px;flex-wrap:wrap;max-width:260px;">${previewButtonsHtml(j)}</td>
               <td><span class="badge ${j.moyenne < 10 ? "badge-red" : "badge-gold"}">${j.moyenne}/20</span></td>
-              <td>${dossierBadge}</td>
+              <td>${driveBadge}</td>
               ${canEdit ? `<td><button class="btn-sm" type="button" onclick="openJoueurDossier('${escapeHtml(j.code)}')">Dossier</button></td>` : ""}
             </tr>`;
           }).join("")}</tbody>

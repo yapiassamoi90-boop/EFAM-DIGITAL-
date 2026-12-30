@@ -23,6 +23,7 @@
         <button type="button" class="active" data-role="bureau">Bureau</button>
         <button type="button" data-role="fondateur">Fondateur</button>
         <button type="button" data-role="staff">Coach / Staff</button>
+        <button type="button" data-role="partenaire">Partenaire</button>
       </div>
 
       <form id="loginForm">
@@ -50,6 +51,20 @@
           </div>
         </div>
 
+        <div id="partenaireLoginFields" class="hidden">
+          <div class="form-group">
+            <label for="partenaireName">Structure / Sponsor</label>
+            <input type="text" id="partenaireName" placeholder="Ex. Atelier Sport Plus" />
+          </div>
+          <div class="form-group">
+            <label for="partenaireCode">Code Partenaire / Sponsor</label>
+            <div class="password-wrap">
+              <input type="password" id="partenaireCode" placeholder="Code Partenaire" autocomplete="current-password" />
+              <button type="button" class="toggle-eye" onclick="togglePwd('partenaireCode', this)" title="Afficher / masquer">👁</button>
+            </div>
+          </div>
+        </div>
+
         <button type="submit" class="btn-primary">Accéder à la plateforme</button>
         <div id="loginError" class="error-msg" aria-live="polite"></div>
       </form>
@@ -57,6 +72,7 @@
       <div class="login-footer">
         <p>Bureau : code unique à l'entrée ; chaque poste a son code dédié et modifiable.</p>
         <p>Fondateurs : accès lecture complète (effectifs, blessures, matchs V/N/D, cotisations + envoi d'infos).</p>
+        <p>Partenaires / Sponsors : espace privé pour consulter leurs conventions, dons et cumul d'apports.</p>
         <p>Synchro : <span id="syncModeLabel">Mode local</span></p>
       </div>
     </div>

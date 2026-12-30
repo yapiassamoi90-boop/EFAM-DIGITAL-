@@ -64,6 +64,7 @@ let meetingFilter = "Parents";
 let docCategoryFilter = "ALL";
 let matchResultFilter = "ALL";
 let editingJoueurCode = null;
+let editingSponsorIdx = null;
 
 const DEFAULT_DB = {
   security: { ...DEFAULT_SECURITY },
@@ -155,6 +156,14 @@ if (!db.decaissements) db.decaissements = [];
 
 function getCode(key) {
   return (db.security && db.security[key]) || DEFAULT_SECURITY[key];
+}
+
+function normalizeText(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
 }
 
 function categoryOptionsHtml(selected = "U10") {
@@ -293,8 +302,43 @@ function setSyncText(text) {
   if (el) el.textContent = text;
 }
 
+function populatePartenaireSuggestions() {
+  const input = document.getElementById("partenaireName");
+  if (!input) return;
+
+  const names = new Set();
+  (db.sponsors || []).forEach((s) => s && s.nom && names.add(String(s.nom).trim()));
+  (db.dons || []).forEach((d) => d && d.donateur && names.add(String(d.donateur).trim()));
+
+  let listEl = document.getElementById("partenaireSuggestions");
+  if (!listEl && names.size) {
+    listEl = document.createElement("select");
+    listEl.id = "partenaireSuggestions";
+    listEl.style.cssText = "margin-top:6px;width:100%;padding:8px;border-radius:8px;border:1px solid #d1d5db;font-size:0.88rem;";
+    listEl.addEventListener("change", () => {
+      if (listEl.value) input.value = listEl.value;
+    });
+    input.insertAdjacentElement("afterend", listEl);
+  }
+
+  if (!listEl) return;
+  if (!names.size) {
+    listEl.remove();
+    return;
+  }
+
+  const currentVal = input.value;
+  listEl.innerHTML =
+    `<option value="">— Choisir une structure enregistrée (optionnel) —</option>` +
+    Array.from(names)
+      .sort((a, b) => a.localeCompare(b, "fr"))
+      .map((n) => `<option value="${escapeHtml(n)}" ${n === currentVal ? "selected" : ""}>${escapeHtml(n)}</option>`)
+      .join("");
+}
+
 function saveDB() {
   localStorage.setItem("efam_db_v3", JSON.stringify(db));
+  populatePartenaireSuggestions();
   if (!fbDb) {
     setSyncText("● Mode local actif (Firebase non configuré)");
     return;
@@ -307,6 +351,7 @@ function saveDB() {
 }
 
 function syncFromCloud() {
+  populatePartenaireSuggestions();
   if (!fbDb) return;
   const modeEl = document.getElementById("syncModeLabel");
   if (modeEl) modeEl.textContent = "Firebase connecté";
@@ -321,6 +366,7 @@ function syncFromCloud() {
         if (!db.tresorerieMouvements) db.tresorerieMouvements = [];
         if (!db.decaissements) db.decaissements = [];
         localStorage.setItem("efam_db_v3", JSON.stringify(db));
+        populatePartenaireSuggestions();
         setSyncText("● Synchronisé Firebase (temps réel)");
         if (currentUser) renderView();
       } else {
@@ -347,6 +393,7 @@ document.getElementById("forceSyncBtn").addEventListener("click", () => {
         if (!db.tresorerieMouvements) db.tresorerieMouvements = [];
         if (!db.decaissements) db.decaissements = [];
         localStorage.setItem("efam_db_v3", JSON.stringify(db));
+        populatePartenaireSuggestions();
         setSyncText("● Synchronisé Firebase (manuel)");
         if (currentUser) renderView();
       }
@@ -367,6 +414,7 @@ document.querySelectorAll(".role-tabs button").forEach((btn) => {
     document.getElementById("staffLoginFields").classList.toggle("hidden", loginRole !== "staff");
     const pFields = document.getElementById("partenaireLoginFields");
     if (pFields) pFields.classList.toggle("hidden", loginRole !== "partenaire");
+    if (loginRole === "partenaire") populatePartenaireSuggestions();
     document.getElementById("loginError").textContent = "";
   });
 });
@@ -411,6 +459,7 @@ document.getElementById("loginForm").addEventListener("submit", (e) => {
   }
 
   editingJoueurCode = null;
+  editingSponsorIdx = null;
   matchResultFilter = "ALL";
   docCategoryFilter = "ALL";
   activeTab = getTabs()[0].id;
@@ -425,6 +474,7 @@ document.getElementById("loginForm").addEventListener("submit", (e) => {
 document.getElementById("logoutBtn").addEventListener("click", () => {
   currentUser = null;
   editingJoueurCode = null;
+  editingSponsorIdx = null;
   unlockedPostes.clear();
   document.getElementById("bureauMasterCode").value = "";
   document.getElementById("appShell").classList.add("hidden");
@@ -478,6 +528,7 @@ function renderNav() {
 window.switchTab = function (id) {
   activeTab = id;
   editingJoueurCode = null;
+  editingSponsorIdx = null;
   renderNav();
   renderView();
 };
@@ -726,15 +777,30 @@ function renderView() {
     box.innerHTML = requirePoste("tresorier", () => {
       const mvt = db.tresorerieMouvements || [];
       const dec = db.decaissements || [];
-      const totalEntrees = mvt.filter((x) => x.type === "Entrée").reduce((s, x) => s + Number(x.montant), 0);
-      const totalSorties = mvt.filter((x) => x.type === "Sortie").reduce((s, x) => s + Number(x.montant), 0);
+      const sponsors = db.sponsors || [];
+      const dons = db.dons || [];
+      const cotis = db.cotisations || [];
+
+      const totalEntrees = mvt.filter((x) => x.type === "Entrée").reduce((s, x) => s + Number(x.montant || 0), 0);
+      const totalSorties = mvt.filter((x) => x.type === "Sortie").reduce((s, x) => s + Number(x.montant || 0), 0);
       const solde = totalEntrees - totalSorties;
+
+      const totalSponsors = sponsors.reduce((s, x) => s + Number(x.montant || 0), 0);
+      const totalDons = dons.reduce((s, x) => s + Number(x.valeur || 0), 0);
+      const totalCotisVerse = cotis.reduce((s, x) => s + Number(x.verse || 0), 0);
+      const apportsSpDons = totalSponsors + totalDons;
+
+      const spEdit = editingSponsorIdx !== null ? sponsors[editingSponsorIdx] : null;
 
       return `
         <div class="kpi-grid">
-          <div class="kpi-card green"><div class="kpi-label">Total Entrées</div><div class="kpi-value">${totalEntrees.toLocaleString()} F</div></div>
-          <div class="kpi-card danger"><div class="kpi-label">Total Sorties</div><div class="kpi-value">${totalSorties.toLocaleString()} F</div></div>
-          <div class="kpi-card ${solde >= 0 ? "green" : "danger"}"><div class="kpi-label">Solde Caisse</div><div class="kpi-value">${solde.toLocaleString()} F</div></div>
+          <div class="kpi-card green"><div class="kpi-label">Entrées caisse</div><div class="kpi-value">${totalEntrees.toLocaleString()} F</div></div>
+          <div class="kpi-card danger"><div class="kpi-label">Sorties caisse</div><div class="kpi-value">${totalSorties.toLocaleString()} F</div></div>
+          <div class="kpi-card ${solde >= 0 ? "green" : "danger"}"><div class="kpi-label">Solde caisse</div><div class="kpi-value">${solde.toLocaleString()} F</div></div>
+          <div class="kpi-card gold"><div class="kpi-label">Sponsors / Partenaires</div><div class="kpi-value">${totalSponsors.toLocaleString()} F</div></div>
+          <div class="kpi-card"><div class="kpi-label">Dons matériels (est.)</div><div class="kpi-value">${totalDons.toLocaleString()} F</div></div>
+          <div class="kpi-card green"><div class="kpi-label">Cotisations versées</div><div class="kpi-value">${totalCotisVerse.toLocaleString()} F</div></div>
+          <div class="kpi-card gold"><div class="kpi-label">Total apports (Sp.+Dons)</div><div class="kpi-value">${apportsSpDons.toLocaleString()} F</div></div>
         </div>
 
         <div class="panel">
@@ -800,13 +866,51 @@ function renderView() {
             <button class="btn-primary" type="submit">+ Enregistrer</button>
           </form>
           <div class="table-wrap"><table><thead><tr><th>Fondateur</th><th>Mois</th><th>Promis</th><th>Versé</th><th>Reste</th></tr></thead>
-          <tbody>${db.cotisations.map((c) => `<tr><td>${escapeHtml(c.fondateur)}</td><td>${escapeHtml(c.mois)}</td><td>${Number(c.promis).toLocaleString()} F</td><td>${Number(c.verse).toLocaleString()} F</td><td>${(c.promis - c.verse).toLocaleString()} F</td></tr>`).join("")}</tbody></table></div>
+          <tbody>${cotis.map((c) => `<tr><td>${escapeHtml(c.fondateur)}</td><td>${escapeHtml(c.mois)}</td><td>${Number(c.promis).toLocaleString()} F</td><td>${Number(c.verse).toLocaleString()} F</td><td>${(c.promis - c.verse).toLocaleString()} F</td></tr>`).join("")}</tbody></table></div>
         </div>
 
         <div class="panel">
-          <div class="panel-header"><h3>Sponsors vs Partenaires</h3></div>
-          <div class="table-wrap"><table><thead><tr><th>Catégorie</th><th>Nom</th><th>Montant</th><th>Durée</th><th>Échéance</th><th>Visibilité/Appui</th></tr></thead>
-          <tbody>${db.sponsors.map((s) => `<tr><td><span class="badge badge-gold">${escapeHtml(s.categorie)}</span></td><td>${escapeHtml(s.nom)}</td><td>${Number(s.montant).toLocaleString()} F</td><td>${escapeHtml(s.duree)}</td><td>${escapeHtml(s.echeance)}</td><td>${escapeHtml(s.visibilite)}</td></tr>`).join("")}</tbody></table></div>
+          <div class="panel-header">
+            <h3>Sponsors vs Partenaires</h3>
+            ${editingSponsorIdx !== null ? `<button class="btn-sm" type="button" onclick="cancelEditSponsor()">Annuler édition</button>` : ""}
+          </div>
+          <form class="inline-form" onsubmit="saveSponsor(event)" style="margin-bottom:12px;">
+            <input type="hidden" name="idx" value="${editingSponsorIdx !== null ? editingSponsorIdx : ""}" />
+            <select name="categorie">
+              <option value="Sponsor" ${!spEdit || spEdit.categorie === "Sponsor" ? "selected" : ""}>Sponsor</option>
+              <option value="Partenaire" ${spEdit && spEdit.categorie === "Partenaire" ? "selected" : ""}>Partenaire</option>
+            </select>
+            <input name="nom" value="${escapeHtml(spEdit ? spEdit.nom : "")}" placeholder="Nom de la structure" required />
+            <input name="montant" type="number" min="0" value="${spEdit ? Number(spEdit.montant || 0) : ""}" placeholder="Montant (FCFA)" required />
+            <input name="duree" value="${escapeHtml(spEdit ? spEdit.duree : "")}" placeholder="Durée (ex: 12 mois)" required />
+            <input name="echeance" type="date" value="${escapeHtml(spEdit ? spEdit.echeance : "")}" required />
+            <input name="visibilite" value="${escapeHtml(spEdit ? spEdit.visibilite : "")}" placeholder="Visibilité / Appui" required />
+            <button class="btn-primary" type="submit">${spEdit ? "Mettre à jour" : "+ Ajouter"}</button>
+          </form>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Catégorie</th><th>Nom</th><th>Montant</th><th>Durée</th><th>Échéance</th><th>Visibilité/Appui</th><th>Actions</th></tr></thead>
+            <tbody>${sponsors.length ? sponsors.map((s, idx) => {
+              const refSpo = `SPO-${idx}`;
+              const dejaEnCaisse = mvt.some((x) => x.pieceRef === refSpo);
+              return `
+              <tr>
+                <td><span class="badge badge-gold">${escapeHtml(s.categorie)}</span></td>
+                <td>${escapeHtml(s.nom)}</td>
+                <td>${Number(s.montant || 0).toLocaleString()} F</td>
+                <td>${escapeHtml(s.duree)}</td>
+                <td>${escapeHtml(s.echeance)}</td>
+                <td>${escapeHtml(s.visibilite)}</td>
+                <td style="display:flex;gap:4px;flex-wrap:wrap;">
+                  ${Number(s.montant || 0) > 0 && !dejaEnCaisse
+                    ? `<button class="btn-sm btn-ok" type="button" onclick="verserSponsorEnCaisse(${idx})">Encaisser</button>`
+                    : dejaEnCaisse ? `<span class="badge badge-green">En caisse</span>` : ""}
+                  <button class="btn-sm" type="button" onclick="editSponsor(${idx})">Modifier</button>
+                  <button class="btn-sm btn-no" type="button" onclick="deleteSponsor(${idx})">Suppr.</button>
+                </td>
+              </tr>`;
+            }).join("") : '<tr><td colspan="7">Aucun sponsor ou partenaire enregistré.</td></tr>'}
+            </tbody>
+          </table></div>
         </div>`;
     });
     return;
@@ -864,12 +968,9 @@ function renderView() {
 
   /* ===== ESPACE PRIVÉ PARTENAIRES & SPONSORS ===== */
   if (activeTab === "espace_partenaire") {
-    const mine = (db.sponsors || []).filter((s) =>
-      s.nom.toLowerCase().includes(currentUser.name.toLowerCase())
-    );
-    const donsMine = (db.dons || []).filter((d) =>
-      d.donateur.toLowerCase().includes(currentUser.name.toLowerCase())
-    );
+    const needle = normalizeText(currentUser.name);
+    const mine = (db.sponsors || []).filter((s) => normalizeText(s.nom).includes(needle));
+    const donsMine = (db.dons || []).filter((d) => normalizeText(d.donateur).includes(needle));
 
     const totalSponsor = mine.reduce((s, x) => s + Number(x.montant || 0), 0);
     const totalDons = donsMine.reduce((s, x) => s + Number(x.valeur || 0), 0);
@@ -906,7 +1007,7 @@ function renderView() {
               <td>${escapeHtml(s.duree)}</td>
               <td>${escapeHtml(s.echeance)}</td>
               <td>${escapeHtml(s.visibilite)}</td>
-            </tr>`).join("") : '<tr><td colspan="6">Aucune convention enregistrée à ce nom exact.</td></tr>'}
+            </tr>`).join("") : '<tr><td colspan="6">Aucune convention enregistrée à ce nom.</td></tr>'}
           </tbody>
         </table></div>
       </div>
@@ -947,7 +1048,7 @@ function renderView() {
   }
 
   if (activeTab === "msg_partenaire") {
-    const mine = (db.contributions || []).filter((c) => c.auteur.toLowerCase() === currentUser.name.toLowerCase());
+    const mine = (db.contributions || []).filter((c) => normalizeText(c.auteur) === normalizeText(currentUser.name));
     box.innerHTML = `
       <div class="panel">
         <div class="panel-header"><h3>Envoyer un message ou justificatif au Bureau</h3></div>
@@ -1014,7 +1115,7 @@ function renderView() {
     return;
   }
 
-  /* ===== JOUEURS & ACADÉMICIENS (APERÇU DIRECT + DOSSIER DRIVE + 6 SCANS) ===== */
+  /* ===== JOUEURS & ACADÉMICIENS ===== */
   if (activeTab === "joueurs" || activeTab === "effectifs") {
     const canEdit = currentUser.role !== "fondateur" && currentUser.role !== "partenaire";
     const blessesEnCours = db.blessures.filter((b) => b.statut !== "Apte");
@@ -1173,7 +1274,7 @@ function renderView() {
   }
 
   if (activeTab === "cotisations") {
-    const mine = db.cotisations.filter((c) => c.fondateur.toLowerCase().includes(currentUser.name.toLowerCase()));
+    const mine = db.cotisations.filter((c) => normalizeText(c.fondateur).includes(normalizeText(currentUser.name)));
     box.innerHTML = `
       <div class="panel">
         <div class="panel-header"><h3>Mes cotisations (${escapeHtml(currentUser.name)})</h3></div>
@@ -1184,7 +1285,7 @@ function renderView() {
   }
 
   if (activeTab === "contribuer") {
-    const mine = (db.contributions || []).filter((c) => c.auteur.toLowerCase() === currentUser.name.toLowerCase());
+    const mine = (db.contributions || []).filter((c) => normalizeText(c.auteur) === normalizeText(currentUser.name));
     box.innerHTML = `
       <div class="panel">
         <div class="panel-header"><h3>Donner une information au Bureau</h3></div>
@@ -1247,6 +1348,73 @@ function renderView() {
 window.setMeetingFilter = function (t) { meetingFilter = t; renderView(); };
 window.setDocCategoryFilter = function (cat) { docCategoryFilter = cat; renderView(); };
 window.setMatchFilter = function (f) { matchResultFilter = f; renderView(); };
+
+window.editSponsor = function (idx) {
+  if (!currentUser || currentUser.role !== "bureau") return;
+  editingSponsorIdx = idx;
+  renderView();
+};
+
+window.cancelEditSponsor = function () {
+  editingSponsorIdx = null;
+  renderView();
+};
+
+window.saveSponsor = function (e) {
+  e.preventDefault();
+  if (!currentUser || currentUser.role !== "bureau") return;
+  const f = new FormData(e.target);
+  const idxRaw = String(f.get("idx") ?? "").trim();
+  const entry = {
+    categorie: String(f.get("categorie") || "Sponsor"),
+    nom: String(f.get("nom") || "").trim(),
+    montant: Number(f.get("montant") || 0),
+    duree: String(f.get("duree") || "").trim(),
+    echeance: String(f.get("echeance") || "").trim(),
+    visibilite: String(f.get("visibilite") || "").trim()
+  };
+
+  if (!db.sponsors) db.sponsors = [];
+  if (idxRaw !== "" && db.sponsors[Number(idxRaw)]) {
+    db.sponsors[Number(idxRaw)] = entry;
+  } else {
+    db.sponsors.unshift(entry);
+  }
+  editingSponsorIdx = null;
+  saveDB();
+  renderView();
+};
+
+window.verserSponsorEnCaisse = function (idx) {
+  if (!currentUser || currentUser.role !== "bureau") return;
+  const s = (db.sponsors || [])[idx];
+  if (!s || Number(s.montant || 0) <= 0) return;
+
+  const refSpo = `SPO-${idx}`;
+  if (!db.tresorerieMouvements) db.tresorerieMouvements = [];
+  if (db.tresorerieMouvements.some((x) => x.pieceRef === refSpo)) return;
+
+  db.tresorerieMouvements.unshift({
+    date: new Date().toISOString().slice(0, 10),
+    type: "Entrée",
+    motif: `Apport ${s.categorie.toLowerCase()} : ${s.nom}`,
+    montant: Number(s.montant || 0),
+    pieceRef: refSpo,
+    lienJustificatif: ""
+  });
+  saveDB();
+  renderView();
+};
+
+window.deleteSponsor = function (idx) {
+  if (!currentUser || currentUser.role !== "bureau") return;
+  if (!db.sponsors || !db.sponsors[idx]) return;
+  if (!window.confirm(`Supprimer « ${db.sponsors[idx].nom} » ?`)) return;
+  db.sponsors.splice(idx, 1);
+  if (editingSponsorIdx === idx) editingSponsorIdx = null;
+  saveDB();
+  renderView();
+};
 
 window.openJoueurDossier = function (code) {
   editingJoueurCode = code;
@@ -1361,6 +1529,7 @@ window.resetDatabase = function (e) {
   };
 
   editingJoueurCode = null;
+  editingSponsorIdx = null;
   saveDB();
   e.target.reset();
   msg.style.color = "#15803d";

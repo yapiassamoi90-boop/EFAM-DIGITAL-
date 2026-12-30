@@ -30,14 +30,16 @@ const DEFAULT_SECURITY = {
   president: "PRES2026",
   vp: "VP2026",
   sg: "SG2026",
-  tresorier: "TRES2026"
+  tresorier: "TRES2026",
+  partenaire: "PART2026"
 };
 
 const POSTE_LABELS = {
   president: "Président",
   vp: "Vice-Président",
   sg: "Secrétaire Général",
-  tresorier: "Trésorier"
+  tresorier: "Trésorier",
+  partenaire: "Partenaire / Sponsor"
 };
 
 /* =========================================================
@@ -56,12 +58,30 @@ const DEFAULT_DB = {
     {
       code: "EFAM-001", nom: "Kouamé", prenoms: "Yao Junior", categorie: "U17",
       poste: "Attaquant", ecole: "Lycée Moderne 1", classe: "3e",
-      presence: 88, moyenne: 12.5, tendance: "Progrès", statut: "Apte", docsOk: true
+      presence: 88, moyenne: 12.5, tendance: "Progrès", statut: "Apte",
+      parentNom: "Kouamé Yao", parentTel: "0700000001", autorisationParent: true,
+      dateExtrait: "2026-10-15", extraitOk: true,
+      scans: {
+        photo: "https://drive.google.com/",
+        extraitNaissance: "https://drive.google.com/",
+        bulletin: "https://drive.google.com/",
+        bilanSante: "https://drive.google.com/",
+        pieceScolaire: "https://drive.google.com/",
+        pieceIdentiteParent: "https://drive.google.com/"
+      },
+      docsOk: true
     },
     {
       code: "EFAM-002", nom: "Koné", prenoms: "Ibrahim", categorie: "U15",
       poste: "Milieu", ecole: "Collège Espoir", classe: "5e",
-      presence: 64, moyenne: 9.2, tendance: "Baisse", statut: "En soins", docsOk: false
+      presence: 64, moyenne: 9.2, tendance: "Baisse", statut: "En soins",
+      parentNom: "Koné Moussa", parentTel: "0700000002", autorisationParent: false,
+      dateExtrait: "2025-05-10", extraitOk: false,
+      scans: {
+        photo: "", extraitNaissance: "", bulletin: "",
+        bilanSante: "", pieceScolaire: "", pieceIdentiteParent: ""
+      },
+      docsOk: false
     }
   ],
   blessures: [
@@ -83,6 +103,13 @@ const DEFAULT_DB = {
   cotisations: [
     { fondateur: "Kouassi Jean", promis: 100000, verse: 75000, mois: "Décembre 2026" },
     { fondateur: "Akaffou Franck", promis: 150000, verse: 150000, mois: "Décembre 2026" }
+  ],
+  tresorerieMouvements: [
+    { date: "2026-12-15", type: "Entrée", motif: "Subvention démarrage", montant: 300000, pieceRef: "REC-001", lienJustificatif: "https://drive.google.com/" },
+    { date: "2026-12-18", type: "Sortie", motif: "Achat pharmacie U17", montant: 45000, pieceRef: "DEC-001", lienJustificatif: "https://drive.google.com/" }
+  ],
+  decaissements: [
+    { date: "2026-12-22", demandeur: "Coach Tonan", motif: "Transport match amical", montant: 50000, statut: "En attente", validePar: "", lienDecharge: "" }
   ],
   sponsors: [
     { categorie: "Sponsor", nom: "Atelier Sport Plus", montant: 500000, duree: "12 mois", echeance: "2027-06-30", visibilite: "Maillot" },
@@ -108,9 +135,20 @@ const DEFAULT_DB = {
 
 let db = JSON.parse(localStorage.getItem("efam_db_v3")) || DEFAULT_DB;
 db.security = { ...DEFAULT_SECURITY, ...(db.security || {}) };
+if (!db.tresorerieMouvements) db.tresorerieMouvements = [];
+if (!db.decaissements) db.decaissements = [];
 
 function getCode(key) {
   return (db.security && db.security[key]) || DEFAULT_SECURITY[key];
+}
+
+function isExtraitMoinsDe6Mois(dateStr) {
+  if (!dateStr) return false;
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return false;
+  const limite = new Date();
+  limite.setMonth(limite.getMonth() - 6);
+  return d >= limite;
 }
 
 window.togglePwd = function (inputId, btn) {
@@ -151,6 +189,8 @@ function syncFromCloud() {
       if (val && val.payload) {
         db = { ...DEFAULT_DB, ...val.payload };
         db.security = { ...DEFAULT_SECURITY, ...(db.security || {}) };
+        if (!db.tresorerieMouvements) db.tresorerieMouvements = [];
+        if (!db.decaissements) db.decaissements = [];
         localStorage.setItem("efam_db_v3", JSON.stringify(db));
         setSyncText("● Synchronisé Firebase (temps réel)");
         if (currentUser) renderView();
@@ -175,6 +215,8 @@ document.getElementById("forceSyncBtn").addEventListener("click", () => {
       if (val && val.payload) {
         db = { ...DEFAULT_DB, ...val.payload };
         db.security = { ...DEFAULT_SECURITY, ...(db.security || {}) };
+        if (!db.tresorerieMouvements) db.tresorerieMouvements = [];
+        if (!db.decaissements) db.decaissements = [];
         localStorage.setItem("efam_db_v3", JSON.stringify(db));
         setSyncText("● Synchronisé Firebase (manuel)");
         if (currentUser) renderView();
@@ -194,6 +236,8 @@ document.querySelectorAll(".role-tabs button").forEach((btn) => {
     document.getElementById("bureauLoginFields").classList.toggle("hidden", loginRole !== "bureau");
     document.getElementById("fondateurLoginFields").classList.toggle("hidden", loginRole !== "fondateur");
     document.getElementById("staffLoginFields").classList.toggle("hidden", loginRole !== "staff");
+    const pFields = document.getElementById("partenaireLoginFields");
+    if (pFields) pFields.classList.toggle("hidden", loginRole !== "partenaire");
     document.getElementById("loginError").textContent = "";
   });
 });
@@ -218,6 +262,20 @@ document.getElementById("loginForm").addEventListener("submit", (e) => {
       return;
     }
     currentUser = { role: "fondateur", name };
+  } else if (loginRole === "partenaire") {
+    const nameEl = document.getElementById("partenaireName");
+    const codeEl = document.getElementById("partenaireCode");
+    const name = nameEl ? nameEl.value.trim() : "";
+    const code = codeEl ? codeEl.value.trim() : "";
+    if (!name) {
+      err.textContent = "Veuillez entrer le nom de votre structure / sponsor.";
+      return;
+    }
+    if (code !== getCode("partenaire")) {
+      err.textContent = "Code Partenaire / Sponsor incorrect.";
+      return;
+    }
+    currentUser = { role: "partenaire", name };
   } else {
     const name = document.getElementById("staffName").value.trim() || "Coach / Staff";
     currentUser = { role: "staff", name };
@@ -249,7 +307,7 @@ function getTabs() {
       { id: "vp", label: "VP (Sport & Santé)" },
       { id: "sg", label: `SG${pending ? ` · ${pending}` : ""}` },
       { id: "tresorier", label: "Trésorier" },
-      { id: "joueurs", label: "Joueurs" },
+      { id: "joueurs", label: "Joueurs & Scans" },
       { id: "matchs", label: "Matchs & Perf." },
       { id: "reunions", label: "Réunions & Docs" },
       { id: "securite", label: "Codes" }
@@ -265,8 +323,15 @@ function getTabs() {
       { id: "contribuer", label: "Donner une info" }
     ];
   }
+  if (currentUser.role === "partenaire") {
+    return [
+      { id: "espace_partenaire", label: "Mon partenariat" },
+      { id: "docs_publics", label: "Photos & Médias" },
+      { id: "msg_partenaire", label: "Contacter le Bureau" }
+    ];
+  }
   return [
-    { id: "joueurs", label: "Saisie Joueurs / Santé" },
+    { id: "joueurs", label: "Saisie Joueurs / Scans" },
     { id: "matchs", label: "Saisie Matchs / Perf." }
   ];
 }
@@ -332,9 +397,17 @@ window.unlockPoste = function (posteKey) {
   renderView();
 };
 
+function renderLinkOrDash(url, label = "Ouvrir") {
+  if (!url) return `<span class="badge badge-red">Manquant</span>`;
+  return url.startsWith("http")
+    ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(label)}</a>`
+    : escapeHtml(url);
+}
+
 function renderView() {
   const box = document.getElementById("viewContainer");
 
+  /* ===== PRÉSIDENT ===== */
   if (activeTab === "president") {
     box.innerHTML = requirePoste("president", () => {
       const total = db.joueurs.length;
@@ -343,7 +416,9 @@ function renderView() {
       const presLow = db.joueurs.filter((j) => j.presence < 70);
       const scolLow = db.joueurs.filter((j) => j.moyenne < 10);
       const docsKo = db.joueurs.filter((j) => !j.docsOk);
+      const extraitKo = db.joueurs.filter((j) => j.extraitOk === false);
       const pendingSg = (db.contributions || []).filter((c) => c.statut === "En attente").length;
+      const pendingDec = (db.decaissements || []).filter((d) => d.statut === "En attente").length;
 
       const cotisPromis = db.cotisations.reduce((s, c) => s + Number(c.promis), 0);
       const cotisVerse = db.cotisations.reduce((s, c) => s + Number(c.verse), 0);
@@ -370,7 +445,7 @@ function renderView() {
           <div class="sub-tabs" style="flex-wrap:wrap;gap:8px;">
             <button class="nav-btn" type="button" onclick="switchTab('sg')">SG · ${pendingSg} validation(s)</button>
             <button class="nav-btn" type="button" onclick="switchTab('vp')">VP · ${blessesBloques} bloqué(s)</button>
-            <button class="nav-btn" type="button" onclick="switchTab('tresorier')">Trésorier · ${resteCotis.toLocaleString()} F</button>
+            <button class="nav-btn" type="button" onclick="switchTab('tresorier')">Trésorier · ${pendingDec} décaissement(s)</button>
             <button class="nav-btn" type="button" onclick="switchTab('matchs')">Matchs & Perf.</button>
             <button class="nav-btn" type="button" onclick="switchTab('reunions')">Réunions & Docs</button>
           </div>
@@ -379,12 +454,14 @@ function renderView() {
         <div class="panel">
           <div class="panel-header"><h3>Alertes automatiques du Président</h3></div>
           <ul class="alert-list">
-            ${pendingSg ? `<li>SG : ${pendingSg} info(s) fondateur(s) en attente de validation</li>` : ""}
+            ${pendingSg ? `<li>SG : ${pendingSg} info(s) en attente de validation</li>` : ""}
+            ${pendingDec ? `<li>Trésorerie : ${pendingDec} demande(s) de décaissement en attente</li>` : ""}
             ${blessesBloques ? `<li>VP Santé : ${blessesBloques} joueur(s) sans autorisation médicale de reprise</li>` : ""}
             ${presLow.map((j) => `<li>Présence &lt; 70% : ${escapeHtml(j.code)} ${escapeHtml(j.nom)} (${j.presence}%)</li>`).join("")}
             ${scolLow.map((j) => `<li>Scolaire &lt; 10/20 : ${escapeHtml(j.code)} ${escapeHtml(j.nom)} (${j.moyenne})</li>`).join("")}
-            ${docsKo.map((j) => `<li>Dossier incomplet : ${escapeHtml(j.code)} ${escapeHtml(j.nom)}</li>`).join("")}
-            ${!pendingSg && !blessesBloques && !presLow.length && !scolLow.length && !docsKo.length ? '<li class="ok">Aucune alerte critique. Tout est au vert.</li>' : ""}
+            ${extraitKo.map((j) => `<li>Extrait de naissance &gt; 6 mois ou manquant : ${escapeHtml(j.code)} ${escapeHtml(j.nom)}</li>`).join("")}
+            ${docsKo.map((j) => `<li>Dossier scans incomplet : ${escapeHtml(j.code)} ${escapeHtml(j.nom)}</li>`).join("")}
+            ${!pendingSg && !pendingDec && !blessesBloques && !presLow.length && !scolLow.length && !extraitKo.length && !docsKo.length ? '<li class="ok">Aucune alerte critique. Tout est au vert.</li>' : ""}
           </ul>
         </div>
 
@@ -406,6 +483,7 @@ function renderView() {
     return;
   }
 
+  /* ===== VP ===== */
   if (activeTab === "vp") {
     box.innerHTML = requirePoste("vp", () => `
       <div class="panel">
@@ -425,11 +503,12 @@ function renderView() {
     return;
   }
 
+  /* ===== SG ===== */
   if (activeTab === "sg") {
     box.innerHTML = requirePoste("sg", () => `
       <div class="panel">
-        <div class="panel-header"><h3>Validations des infos envoyées par les Fondateurs</h3></div>
-        <div class="table-wrap"><table><thead><tr><th>Fondateur</th><th>Type</th><th>Message</th><th>Statut</th><th>Action</th></tr></thead>
+        <div class="panel-header"><h3>Validations des infos envoyées (Fondateurs & Partenaires)</h3></div>
+        <div class="table-wrap"><table><thead><tr><th>Auteur</th><th>Type</th><th>Message</th><th>Statut</th><th>Action</th></tr></thead>
         <tbody>
           ${db.contributions.length ? db.contributions.map((c, idx) => `
             <tr>
@@ -450,28 +529,98 @@ function renderView() {
     return;
   }
 
+  /* ===== TRÉSORIER (Entrées, Sorties, Décaissements, Reçus/Décharges) ===== */
   if (activeTab === "tresorier") {
-    box.innerHTML = requirePoste("tresorier", () => `
-      <div class="panel">
-        <div class="panel-header"><h3>Fondateurs & Cotisations</h3></div>
-        <form class="inline-form" onsubmit="addCotisation(event)">
-          <input name="fondateur" placeholder="Nom fondateur" required />
-          <input name="mois" placeholder="Mois (ex: Janvier 2027)" required />
-          <input name="promis" type="number" placeholder="Promis (FCFA)" required />
-          <input name="verse" type="number" placeholder="Versé (FCFA)" required />
-          <button class="btn-primary" type="submit">+ Enregistrer</button>
-        </form>
-        <div class="table-wrap"><table><thead><tr><th>Fondateur</th><th>Mois</th><th>Promis</th><th>Versé</th><th>Reste</th></tr></thead>
-        <tbody>${db.cotisations.map((c) => `<tr><td>${escapeHtml(c.fondateur)}</td><td>${escapeHtml(c.mois)}</td><td>${Number(c.promis).toLocaleString()} F</td><td>${Number(c.verse).toLocaleString()} F</td><td>${(c.promis - c.verse).toLocaleString()} F</td></tr>`).join("")}</tbody></table></div>
-      </div>
-      <div class="panel">
-        <div class="panel-header"><h3>Sponsors vs Partenaires</h3></div>
-        <div class="table-wrap"><table><thead><tr><th>Catégorie</th><th>Nom</th><th>Montant</th><th>Durée</th><th>Échéance</th><th>Visibilité/Appui</th></tr></thead>
-        <tbody>${db.sponsors.map((s) => `<tr><td><span class="badge badge-gold">${escapeHtml(s.categorie)}</span></td><td>${escapeHtml(s.nom)}</td><td>${Number(s.montant).toLocaleString()} F</td><td>${escapeHtml(s.duree)}</td><td>${escapeHtml(s.echeance)}</td><td>${escapeHtml(s.visibilite)}</td></tr>`).join("")}</tbody></table></div>
-      </div>`);
+    box.innerHTML = requirePoste("tresorier", () => {
+      const mvt = db.tresorerieMouvements || [];
+      const dec = db.decaissements || [];
+      const totalEntrees = mvt.filter((x) => x.type === "Entrée").reduce((s, x) => s + Number(x.montant), 0);
+      const totalSorties = mvt.filter((x) => x.type === "Sortie").reduce((s, x) => s + Number(x.montant), 0);
+      const solde = totalEntrees - totalSorties;
+
+      return `
+        <div class="kpi-grid">
+          <div class="kpi-card green"><div class="kpi-label">Total Entrées</div><div class="kpi-value">${totalEntrees.toLocaleString()} F</div></div>
+          <div class="kpi-card danger"><div class="kpi-label">Total Sorties</div><div class="kpi-value">${totalSorties.toLocaleString()} F</div></div>
+          <div class="kpi-card ${solde >= 0 ? "green" : "danger"}"><div class="kpi-label">Solde Caisse</div><div class="kpi-value">${solde.toLocaleString()} F</div></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><h3>Entrées & Sorties de caisse (avec Reçu / Décharge scanné)</h3></div>
+          <form class="inline-form" onsubmit="addMouvementTreso(event)">
+            <input name="date" type="date" required />
+            <select name="type"><option value="Entrée">Entrée</option><option value="Sortie">Sortie</option></select>
+            <input name="motif" placeholder="Motif (ex: Achat ballons)" required />
+            <input name="montant" type="number" placeholder="Montant (FCFA)" required />
+            <input name="pieceRef" placeholder="N° Reçu / Décharge" />
+            <input name="lienJustificatif" placeholder="Lien scan reçu/décharge (https://...)" />
+            <button class="btn-primary" type="submit">+ Enregistrer</button>
+          </form>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Date</th><th>Type</th><th>Motif</th><th>Montant</th><th>Réf. Pièce</th><th>Scan Reçu / Décharge</th></tr></thead>
+            <tbody>${mvt.length ? mvt.map((x) => `
+              <tr>
+                <td>${escapeHtml(x.date)}</td>
+                <td><span class="badge ${x.type === "Entrée" ? "badge-green" : "badge-red"}">${escapeHtml(x.type)}</span></td>
+                <td>${escapeHtml(x.motif)}</td>
+                <td><strong>${Number(x.montant).toLocaleString()} F</strong></td>
+                <td>${escapeHtml(x.pieceRef || "-")}</td>
+                <td>${renderLinkOrDash(x.lienJustificatif, "Voir le scan")}</td>
+              </tr>`).join("") : '<tr><td colspan="6">Aucun mouvement enregistré.</td></tr>'}
+            </tbody>
+          </table></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><h3>Décisions de décaissements</h3></div>
+          <form class="inline-form" onsubmit="addDecaissement(event)">
+            <input name="date" type="date" required />
+            <input name="demandeur" placeholder="Demandeur (ex: Coach)" required />
+            <input name="motif" placeholder="Objet de la dépense" required />
+            <input name="montant" type="number" placeholder="Montant (FCFA)" required />
+            <input name="lienDecharge" placeholder="Lien décharge signée (https://...)" />
+            <button class="btn-primary" type="submit">+ Soumettre demande</button>
+          </form>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Date</th><th>Demandeur</th><th>Motif</th><th>Montant</th><th>Statut</th><th>Décharge</th><th>Décision</th></tr></thead>
+            <tbody>${dec.length ? dec.map((d, idx) => `
+              <tr>
+                <td>${escapeHtml(d.date)}</td><td>${escapeHtml(d.demandeur)}</td><td>${escapeHtml(d.motif)}</td>
+                <td><strong>${Number(d.montant).toLocaleString()} F</strong></td>
+                <td><span class="badge ${d.statut === "Approuvé" ? "badge-green" : d.statut === "Refusé" ? "badge-red" : "badge-gold"}">${escapeHtml(d.statut)}</span></td>
+                <td>${renderLinkOrDash(d.lienDecharge, "Décharge")}</td>
+                <td>
+                  <button class="btn-sm btn-ok" type="button" onclick="decideDecaissement(${idx}, 'Approuvé')">Approuver</button>
+                  <button class="btn-sm btn-no" type="button" onclick="decideDecaissement(${idx}, 'Refusé')">Refuser</button>
+                </td>
+              </tr>`).join("") : '<tr><td colspan="7">Aucune demande de décaissement.</td></tr>'}
+            </tbody>
+          </table></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><h3>Fondateurs & Cotisations</h3></div>
+          <form class="inline-form" onsubmit="addCotisation(event)">
+            <input name="fondateur" placeholder="Nom fondateur" required />
+            <input name="mois" placeholder="Mois (ex: Janvier 2027)" required />
+            <input name="promis" type="number" placeholder="Promis (FCFA)" required />
+            <input name="verse" type="number" placeholder="Versé (FCFA)" required />
+            <button class="btn-primary" type="submit">+ Enregistrer</button>
+          </form>
+          <div class="table-wrap"><table><thead><tr><th>Fondateur</th><th>Mois</th><th>Promis</th><th>Versé</th><th>Reste</th></tr></thead>
+          <tbody>${db.cotisations.map((c) => `<tr><td>${escapeHtml(c.fondateur)}</td><td>${escapeHtml(c.mois)}</td><td>${Number(c.promis).toLocaleString()} F</td><td>${Number(c.verse).toLocaleString()} F</td><td>${(c.promis - c.verse).toLocaleString()} F</td></tr>`).join("")}</tbody></table></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><h3>Sponsors vs Partenaires</h3></div>
+          <div class="table-wrap"><table><thead><tr><th>Catégorie</th><th>Nom</th><th>Montant</th><th>Durée</th><th>Échéance</th><th>Visibilité/Appui</th></tr></thead>
+          <tbody>${db.sponsors.map((s) => `<tr><td><span class="badge badge-gold">${escapeHtml(s.categorie)}</span></td><td>${escapeHtml(s.nom)}</td><td>${Number(s.montant).toLocaleString()} F</td><td>${escapeHtml(s.duree)}</td><td>${escapeHtml(s.echeance)}</td><td>${escapeHtml(s.visibilite)}</td></tr>`).join("")}</tbody></table></div>
+        </div>`;
+    });
     return;
   }
 
+  /* ===== CODES & RESET BASE ===== */
   if (activeTab === "securite") {
     box.innerHTML = `
       <div class="panel">
@@ -487,6 +636,7 @@ function renderView() {
               <option value="vp">Vice-Président</option>
               <option value="sg">Secrétaire Général</option>
               <option value="tresorier">Trésorier</option>
+              <option value="partenaire">Partenaires / Sponsors</option>
               <option value="bureauMaster">Code général du Bureau</option>
             </select>
           </div>
@@ -501,10 +651,99 @@ function renderView() {
           <button class="btn-primary" type="submit">Enregistrer le nouveau code</button>
           <div id="secMsg" class="error-msg"></div>
         </form>
+      </div>
+
+      <div class="panel" style="border:1px solid #fecaca;background:#fef2f2;">
+        <div class="panel-header"><h3 style="color:#b91c1c;">Zone critique : Remise à zéro de la base</h3></div>
+        <p style="font-size:0.88rem;color:#7f1d1d;margin-bottom:12px;">
+          Efface toutes les données de démonstration sur cet appareil et sur Firebase. Les codes d'accès sont conservés.
+        </p>
+        <form onsubmit="resetDatabase(event)" style="display:grid;gap:12px;max-width:440px;">
+          <div class="form-group">
+            <label>Confirmez avec le code général du Bureau</label>
+            ${passwordFieldHtml("reset_master", "Code général du Bureau", 'name="masterCode" required')}
+          </div>
+          <button class="btn-primary" type="submit" style="background:#b91c1c;">Réinitialiser la base à zéro</button>
+          <div id="resetMsg" class="error-msg"></div>
+        </form>
       </div>`;
     return;
   }
 
+  /* ===== ESPACE PRIVÉ PARTENAIRES & SPONSORS (ISOLÉ DU BUREAU) ===== */
+  if (activeTab === "espace_partenaire") {
+    const mine = db.sponsors.filter((s) => s.nom.toLowerCase().includes(currentUser.name.toLowerCase()));
+    const donsMine = db.dons.filter((d) => d.donateur.toLowerCase().includes(currentUser.name.toLowerCase()));
+    box.innerHTML = `
+      <div class="panel">
+        <div class="panel-header"><h3>Espace Partenaire / Sponsor : ${escapeHtml(currentUser.name)}</h3></div>
+        <p style="font-size:0.9rem;color:#555;margin-bottom:10px;">
+          Cet espace est strictement réservé à votre partenariat avec EFAM FC (aucun accès aux données internes du Bureau).
+        </p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Catégorie</th><th>Structure</th><th>Montant</th><th>Durée</th><th>Échéance</th><th>Visibilité / Appui</th></tr></thead>
+          <tbody>${mine.length ? mine.map((s) => `
+            <tr>
+              <td><span class="badge badge-gold">${escapeHtml(s.categorie)}</span></td>
+              <td>${escapeHtml(s.nom)}</td>
+              <td>${Number(s.montant).toLocaleString()} F</td>
+              <td>${escapeHtml(s.duree)}</td>
+              <td>${escapeHtml(s.echeance)}</td>
+              <td>${escapeHtml(s.visibilite)}</td>
+            </tr>`).join("") : '<tr><td colspan="6">Aucune convention enregistrée à ce nom exact.</td></tr>'}
+          </tbody>
+        </table></div>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><h3>Vos dons & appuis matériels</h3></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Date</th><th>Nature</th><th>Quantité</th><th>Valeur estimée</th></tr></thead>
+          <tbody>${donsMine.length ? donsMine.map((d) => `
+            <tr>
+              <td>${escapeHtml(d.date)}</td><td>${escapeHtml(d.nature)}</td>
+              <td>${escapeHtml(d.quantite)}</td><td>${Number(d.valeur).toLocaleString()} F</td>
+            </tr>`).join("") : '<tr><td colspan="4">Aucun don enregistré à ce nom.</td></tr>'}
+          </tbody>
+        </table></div>
+      </div>`;
+    return;
+  }
+
+  if (activeTab === "docs_publics") {
+    const publics = db.documents.filter((d) => ["Photos", "Vidéos", "Lieu"].includes(d.categorie));
+    box.innerHTML = `
+      <div class="panel">
+        <div class="panel-header"><h3>Photos, Vidéos & Terrains (partagés)</h3></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Titre</th><th>Catégorie</th><th>Lien / Détails</th></tr></thead>
+          <tbody>${publics.length ? publics.map((d) => `
+            <tr>
+              <td>${escapeHtml(d.titre)}</td><td>${escapeHtml(d.categorie)}</td>
+              <td>${renderLinkOrDash(d.lien, "Ouvrir")}</td>
+            </tr>`).join("") : '<tr><td colspan="3">Aucun média partagé pour le moment.</td></tr>'}
+          </tbody>
+        </table></div>
+      </div>`;
+    return;
+  }
+
+  if (activeTab === "msg_partenaire") {
+    const mine = (db.contributions || []).filter((c) => c.auteur.toLowerCase() === currentUser.name.toLowerCase());
+    box.innerHTML = `
+      <div class="panel">
+        <div class="panel-header"><h3>Envoyer un message ou justificatif au Bureau</h3></div>
+        <form class="inline-form" onsubmit="addContribution(event)">
+          <select name="type"><option>Message Partenaire / Sponsor</option><option>Justificatif / Don</option><option>Demande de visibilité</option></select>
+          <input name="message" placeholder="Votre message ou lien Drive..." required />
+          <button class="btn-primary" type="submit">Envoyer</button>
+        </form>
+        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Message</th><th>Statut</th></tr></thead>
+        <tbody>${mine.length ? mine.map((c) => `<tr><td>${escapeHtml(c.date)}</td><td>${escapeHtml(c.type)}</td><td>${escapeHtml(c.message)}</td><td><span class="badge badge-gold">${escapeHtml(c.statut)}</span></td></tr>`).join("") : '<tr><td colspan="4">Aucun message envoyé.</td></tr>'}</tbody></table></div>
+      </div>`;
+    return;
+  }
+
+  /* ===== FONDATEUR ===== */
   if (activeTab === "apercu_fondateur") {
     const total = db.joueurs.length;
     const blessesEnCours = db.blessures.filter((b) => b.statut !== "Apte");
@@ -556,14 +795,15 @@ function renderView() {
     return;
   }
 
+  /* ===== JOUEURS & ACADÉMICIENS (6 SCANS + AUTORISATION PARENTALE) ===== */
   if (activeTab === "joueurs" || activeTab === "effectifs") {
-    const canEdit = currentUser.role !== "fondateur";
+    const canEdit = currentUser.role !== "fondateur" && currentUser.role !== "partenaire";
     const blessesEnCours = db.blessures.filter((b) => b.statut !== "Apte");
     box.innerHTML = `
       <div class="panel">
-        <div class="panel-header"><h3>Effectifs & Progression des Académiciens (${db.joueurs.length})</h3></div>
+        <div class="panel-header"><h3>Effectifs & Dossiers des Académiciens (${db.joueurs.length})</h3></div>
         ${canEdit ? `
-        <form class="inline-form" onsubmit="addJoueur(event)">
+        <form class="inline-form" onsubmit="addAcademicienComplet(event)" style="margin-bottom:14px;">
           <input name="nom" placeholder="Nom" required />
           <input name="prenoms" placeholder="Prénoms" required />
           <select name="categorie"><option>U13</option><option>U15</option><option>U17</option><option>U19</option></select>
@@ -572,18 +812,38 @@ function renderView() {
           <input name="classe" placeholder="Classe" required />
           <input name="presence" type="number" min="0" max="100" value="90" placeholder="% Présence" />
           <input name="moyenne" type="number" step="0.1" min="0" max="20" value="12" placeholder="Moyenne /20" />
-          <button class="btn-primary" type="submit">+ Ajouter joueur</button>
+          <input name="parentNom" placeholder="Nom du parent" required />
+          <input name="parentTel" placeholder="Tél. du parent" required />
+          <input name="dateExtrait" type="date" title="Date de l'extrait de naissance (doit avoir moins de 6 mois)" required />
+          <input name="scanPhoto" placeholder="Lien scan Photo (https://...)" />
+          <input name="scanExtrait" placeholder="Lien scan Extrait < 6 mois" />
+          <input name="scanBulletin" placeholder="Lien scan Bulletin scolaire" />
+          <input name="scanSante" placeholder="Lien scan Bilan de santé" />
+          <input name="scanScolaire" placeholder="Lien scan Pièce scolaire" />
+          <input name="scanParentId" placeholder="Lien scan Pièce ID parent" />
+          <label style="display:flex;align-items:center;gap:6px;font-size:0.85rem;">
+            <input type="checkbox" name="autorisationParent" required /> Autorisation parentale signée
+          </label>
+          <button class="btn-primary" type="submit">+ Inscrire académicien</button>
         </form>` : ""}
         <div class="table-wrap"><table>
-          <thead><tr><th>Code</th><th>Nom</th><th>Cat.</th><th>Poste</th><th>École</th><th>Présence</th><th>Scolaire</th><th>Santé</th></tr></thead>
-          <tbody>${db.joueurs.map((j) => `
+          <thead><tr><th>Code</th><th>Nom</th><th>Cat.</th><th>Parent</th><th>Extrait (&lt;6m)</th><th>Scans (6 docs)</th><th>Scolaire</th><th>Dossier</th></tr></thead>
+          <tbody>${db.joueurs.map((j) => {
+            const sc = j.scans || {};
+            const countScans = ["photo", "extraitNaissance", "bulletin", "bilanSante", "pieceScolaire", "pieceIdentiteParent"].filter((k) => Boolean(sc[k])).length;
+            const extraitValide = j.extraitOk !== undefined ? j.extraitOk : isExtraitMoinsDe6Mois(j.dateExtrait);
+            return `
             <tr>
-              <td><strong>${escapeHtml(j.code)}</strong></td><td>${escapeHtml(j.nom)} ${escapeHtml(j.prenoms)}</td><td>${escapeHtml(j.categorie)}</td><td>${escapeHtml(j.poste)}</td>
-              <td>${escapeHtml(j.ecole)} (${escapeHtml(j.classe)})</td>
-              <td><span class="badge ${j.presence < 70 ? "badge-red" : "badge-green"}">${j.presence}%</span></td>
-              <td><span class="badge ${j.moyenne < 10 ? "badge-red" : "badge-gold"}">${j.moyenne}/20 (${escapeHtml(j.tendance)})</span></td>
-              <td><span class="badge ${j.statut === "Apte" ? "badge-green" : "badge-red"}">${escapeHtml(j.statut)}</span></td>
-            </tr>`).join("")}</tbody>
+              <td><strong>${escapeHtml(j.code)}</strong></td>
+              <td>${escapeHtml(j.nom)} ${escapeHtml(j.prenoms)}</td>
+              <td>${escapeHtml(j.categorie)}</td>
+              <td>${escapeHtml(j.parentNom || "-")}<br><small>${escapeHtml(j.parentTel || "")}</small></td>
+              <td><span class="badge ${extraitValide ? "badge-green" : "badge-red"}">${extraitValide ? "OK" : "Expiré / KO"}</span></td>
+              <td><span class="badge ${countScans === 6 ? "badge-green" : "badge-gold"}">${countScans}/6</span></td>
+              <td><span class="badge ${j.moyenne < 10 ? "badge-red" : "badge-gold"}">${j.moyenne}/20</span></td>
+              <td><span class="badge ${j.docsOk ? "badge-green" : "badge-red"}">${j.docsOk ? "Complet" : "Incomplet"}</span></td>
+            </tr>`;
+          }).join("")}</tbody>
         </table></div>
       </div>
       ${!canEdit ? `
@@ -602,8 +862,9 @@ function renderView() {
     return;
   }
 
+  /* ===== MATCHS ===== */
   if (activeTab === "matchs") {
-    const canEdit = currentUser.role !== "fondateur";
+    const canEdit = currentUser.role !== "fondateur" && currentUser.role !== "partenaire";
     const filteredMatchs = matchResultFilter === "ALL" ? db.matchs : db.matchs.filter((m) => m.resultat === matchResultFilter);
     box.innerHTML = `
       <div class="panel">
@@ -710,11 +971,14 @@ function renderView() {
       <div class="panel">
         <div class="panel-header"><h3>Documents, Lieux & Photos existants</h3></div>
         <div class="table-wrap"><table><thead><tr><th>Titre</th><th>Catégorie</th><th>Lien / Détails</th></tr></thead>
-        <tbody>${db.documents.map((d) => `<tr><td>${escapeHtml(d.titre)}</td><td>${escapeHtml(d.categorie)}</td><td>${d.lien.startsWith("https://") ? `<a href="${escapeHtml(d.lien)}" target="_blank" rel="noopener">Ouvrir</a>` : escapeHtml(d.lien)}</td></tr>`).join("")}</tbody></table></div>
+        <tbody>${db.documents.map((d) => `<tr><td>${escapeHtml(d.titre)}</td><td>${escapeHtml(d.categorie)}</td><td>${renderLinkOrDash(d.lien, "Ouvrir")}</td></tr>`).join("")}</tbody></table></div>
       </div>`;
   }
 }
 
+/* =========================================================
+   5. ACTIONS & FORMULAIRES
+   ========================================================= */
 window.setMeetingFilter = function (t) { meetingFilter = t; renderView(); };
 window.setMatchFilter = function (f) { matchResultFilter = f; renderView(); };
 
@@ -746,6 +1010,52 @@ window.updatePosteCode = function (e) {
   msg.textContent = "Code mis à jour et synchronisé.";
 };
 
+window.resetDatabase = function (e) {
+  e.preventDefault();
+  if (!currentUser || currentUser.role !== "bureau") return;
+
+  const f = new FormData(e.target);
+  const masterCode = String(f.get("masterCode") || "").trim();
+  const msg = document.getElementById("resetMsg");
+
+  if (masterCode !== getCode("bureauMaster")) {
+    msg.style.color = "#b91c1c";
+    msg.textContent = "Code général du Bureau incorrect.";
+    return;
+  }
+
+  const confirmed = window.confirm(
+    "Attention : toutes les données (joueurs, matchs, cotisations, trésorerie, documents...) seront définitivement effacées pour toute l'équipe. Continuer ?"
+  );
+  if (!confirmed) return;
+
+  const keptSecurity = { ...DEFAULT_SECURITY, ...(db.security || {}) };
+  db = {
+    security: keptSecurity,
+    joueurs: [],
+    blessures: [],
+    transferts: [],
+    scolaire: [],
+    matchs: [],
+    performances: [],
+    cotisations: [],
+    tresorerieMouvements: [],
+    decaissements: [],
+    sponsors: [],
+    dons: [],
+    reunions: [],
+    objectifs: [],
+    documents: [],
+    contributions: []
+  };
+
+  saveDB();
+  e.target.reset();
+  msg.style.color = "#15803d";
+  msg.textContent = "Base remise à zéro et synchronisée (codes conservés).";
+  renderView();
+};
+
 window.bumpObjectif = function (idx) {
   if (currentUser.role !== "bureau") return;
   const cur = Number(db.objectifs[idx].avancement) || 0;
@@ -753,19 +1063,52 @@ window.bumpObjectif = function (idx) {
   saveDB(); renderView();
 };
 
-window.addJoueur = function (e) {
+window.addAcademicienComplet = function (e) {
   e.preventDefault();
   const f = new FormData(e.target);
+  const autorisationParent = f.get("autorisationParent") === "on";
+  if (!autorisationParent) {
+    alert("L'autorisation parentale est obligatoire pour inscrire l'académicien.");
+    return;
+  }
+  const dateExtrait = String(f.get("dateExtrait") || "");
+  const extraitOk = isExtraitMoinsDe6Mois(dateExtrait);
+  const scans = {
+    photo: String(f.get("scanPhoto") || "").trim(),
+    extraitNaissance: String(f.get("scanExtrait") || "").trim(),
+    bulletin: String(f.get("scanBulletin") || "").trim(),
+    bilanSante: String(f.get("scanSante") || "").trim(),
+    pieceScolaire: String(f.get("scanScolaire") || "").trim(),
+    pieceIdentiteParent: String(f.get("scanParentId") || "").trim()
+  };
+  const tousScansOk = Object.values(scans).every(Boolean);
   const code = "EFAM-" + String(db.joueurs.length + 1).padStart(3, "0");
   const moy = Number(f.get("moyenne"));
+
   db.joueurs.push({
-    code, nom: f.get("nom"), prenoms: f.get("prenoms"), categorie: f.get("categorie"),
-    poste: f.get("poste"), ecole: f.get("ecole"), classe: f.get("classe"),
-    presence: Number(f.get("presence")), moyenne: moy, tendance: moy >= 10 ? "Stable" : "Baisse",
-    statut: "Apte", docsOk: true
+    code,
+    nom: String(f.get("nom") || "").trim(),
+    prenoms: String(f.get("prenoms") || "").trim(),
+    categorie: f.get("categorie"),
+    poste: String(f.get("poste") || "").trim(),
+    ecole: String(f.get("ecole") || "").trim(),
+    classe: String(f.get("classe") || "").trim(),
+    presence: Number(f.get("presence")),
+    moyenne: moy,
+    tendance: moy >= 10 ? "Stable" : "Baisse",
+    statut: "Apte",
+    parentNom: String(f.get("parentNom") || "").trim(),
+    parentTel: String(f.get("parentTel") || "").trim(),
+    autorisationParent: true,
+    dateExtrait,
+    extraitOk,
+    scans,
+    docsOk: tousScansOk && extraitOk
   });
   saveDB(); renderView();
 };
+
+window.addJoueur = window.addAcademicienComplet;
 
 window.addMatch = function (e) {
   e.preventDefault();
@@ -774,6 +1117,45 @@ window.addMatch = function (e) {
     date: f.get("date"), categorie: f.get("categorie"), adversaire: f.get("adversaire"),
     score: f.get("score"), resultat: f.get("resultat"), statut: f.get("statut") || "Terminé"
   });
+  saveDB(); renderView();
+};
+
+window.addMouvementTreso = function (e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  if (!db.tresorerieMouvements) db.tresorerieMouvements = [];
+  db.tresorerieMouvements.unshift({
+    date: f.get("date") || new Date().toISOString().slice(0, 10),
+    type: f.get("type"),
+    motif: String(f.get("motif") || "").trim(),
+    montant: Number(f.get("montant") || 0),
+    pieceRef: String(f.get("pieceRef") || "").trim(),
+    lienJustificatif: String(f.get("lienJustificatif") || "").trim()
+  });
+  saveDB(); renderView();
+};
+
+window.addDecaissement = function (e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  if (!db.decaissements) db.decaissements = [];
+  db.decaissements.unshift({
+    date: f.get("date") || new Date().toISOString().slice(0, 10),
+    demandeur: String(f.get("demandeur") || "").trim(),
+    motif: String(f.get("motif") || "").trim(),
+    montant: Number(f.get("montant") || 0),
+    statut: "En attente",
+    validePar: "",
+    lienDecharge: String(f.get("lienDecharge") || "").trim()
+  });
+  saveDB(); renderView();
+};
+
+window.decideDecaissement = function (idx, statut) {
+  if (!currentUser || currentUser.role !== "bureau") return;
+  if (!db.decaissements || !db.decaissements[idx]) return;
+  db.decaissements[idx].statut = statut;
+  db.decaissements[idx].validePar = currentUser.name;
   saveDB(); renderView();
 };
 
@@ -825,8 +1207,7 @@ window.addDocument = function (e) {
     categorie: String(f.get("categorie") || "Autre").trim(),
     lien: String(f.get("lien") || "").trim()
   });
-  saveDB();
-  renderView();
+  saveDB(); renderView();
 };
 
 if ("serviceWorker" in navigator) {

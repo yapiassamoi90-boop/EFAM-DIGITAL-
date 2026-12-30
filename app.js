@@ -693,7 +693,22 @@ function renderView() {
         <tbody>${rows.length ? rows.map((r) => `<tr><td>${escapeHtml(r.date)}</td><td>${escapeHtml(r.objet)}</td><td>${escapeHtml(r.presents)}</td><td>${escapeHtml(r.decisions)}</td></tr>`).join("") : '<tr><td colspan="4">Aucune réunion enregistrée.</td></tr>'}</tbody></table></div>
       </div>
       <div class="panel">
-        <div class="panel-header"><h3>Documents, Lieux & Photos</h3></div>
+        <div class="panel-header"><h3>Ajouter un document ou lien Drive</h3></div>
+        <form class="inline-form" onsubmit="addDocument(event)">
+          <input name="titre" placeholder="Titre (ex. Photos match U17)" required />
+          <select name="categorie">
+            <option>Administratif</option>
+            <option>Photos</option>
+            <option>Vidéos</option>
+            <option>Lieu</option>
+            <option>Autre</option>
+          </select>
+          <input name="lien" placeholder="Lien Google Drive (https://...)" required />
+          <button class="btn-primary" type="submit">+ Enregistrer le lien</button>
+        </form>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><h3>Documents, Lieux & Photos existants</h3></div>
         <div class="table-wrap"><table><thead><tr><th>Titre</th><th>Catégorie</th><th>Lien / Détails</th></tr></thead>
         <tbody>${db.documents.map((d) => `<tr><td>${escapeHtml(d.titre)}</td><td>${escapeHtml(d.categorie)}</td><td>${d.lien.startsWith("https://") ? `<a href="${escapeHtml(d.lien)}" target="_blank" rel="noopener">Ouvrir</a>` : escapeHtml(d.lien)}</td></tr>`).join("")}</tbody></table></div>
       </div>`;
@@ -799,6 +814,19 @@ window.decideContrib = function (idx, status) {
   if (currentUser.role !== "bureau") return;
   db.contributions[idx].statut = status;
   saveDB(); renderView();
+};
+
+window.addDocument = function (e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  if (!db.documents) db.documents = [];
+  db.documents.unshift({
+    titre: String(f.get("titre") || "").trim(),
+    categorie: String(f.get("categorie") || "Autre").trim(),
+    lien: String(f.get("lien") || "").trim()
+  });
+  saveDB();
+  renderView();
 };
 
 if ("serviceWorker" in navigator) {

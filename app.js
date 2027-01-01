@@ -54,17 +54,17 @@ const POSTE_LABELS = {
 };
 
 const FONDATEURS = [
-  "AKAFFOU Kouadio Franck Alex",
-  "TONAN Herve Bebel",
-  "ASSA née TRAH Nathalie Angele",
-  "ASSAMOI Yapi Hyppolite",
-  "TCHAMAN Reine Marlyse",
-  "ATCHOWO Alloh Yannick Guy Roland",
-  "DOUAYERE Jean-Charles",
-  "TRAORE Moussa",
-  "PANGNI Comoe Regis",
-  "N'DRI Blaise Juvenal Kouadio",
-  "KOUASSI Kouakou Franck",
+  "AKAFFOU KOUADIO FRANCK ALEX",
+  "TONAN HERVE BEBEL",
+  "ASSA NÉE TRAH NATHALIE ANGELE",
+  "ASSAMOI YAPI HYPPOLITE",
+  "TCHAMAN REINE MARLYSE",
+  "ATCHOWO ALLOH YANNICK GUY ROLAND",
+  "DOUAYERE JEAN-CHARLES",
+  "TRAORE MOUSSA",
+  "PANGNI COMOE REGIS",
+  "N'DRI BLAISE JUVENAL KOUADIO",
+  "KOUASSI KOUAKOU FRANCK",
   "DIOMANDE YAYA"
 ];
 
@@ -109,12 +109,33 @@ if (!db.fondateurPins) db.fondateurPins = {};
 if (!db.tresorerieMouvements) db.tresorerieMouvements = [];
 if (!db.decaissements) db.decaissements = [];
 
+function normalizeFondateurKey(name) {
+  return String(name || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[’']/g, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toUpperCase();
+}
+
+function findOfficialFondateur(name) {
+  const target = normalizeFondateurKey(name);
+  if (!target) return "";
+  return FONDATEURS.find((f) => normalizeFondateurKey(f) === target) || "";
+}
+
 function getCode(key) {
   return (db.security && db.security[key]) || DEFAULT_SECURITY[key];
 }
 
 function getFondateurPin(name) {
-  return (db.fondateurPins && db.fondateurPins[name]) || DEFAULT_FONDATEUR_PIN;
+  const official = findOfficialFondateur(name) || name;
+  if (!db.fondateurPins) return DEFAULT_FONDATEUR_PIN;
+  if (db.fondateurPins[official]) return db.fondateurPins[official];
+  const targetKey = normalizeFondateurKey(official);
+  const foundKey = Object.keys(db.fondateurPins).find((k) => normalizeFondateurKey(k) === targetKey);
+  return (foundKey && db.fondateurPins[foundKey]) || DEFAULT_FONDATEUR_PIN;
 }
 
 function normalizeText(str) {
@@ -295,32 +316,12 @@ function populatePartenaireSuggestions() {
 }
 
 function setupFondateurLoginUI() {
-  const container = document.getElementById("fondateurLoginFields");
-  if (!container || document.getElementById("fondateurPin")) return;
-
-  const existingInput = document.getElementById("fondateurName");
-  const select = document.createElement("select");
-  select.id = "fondateurName";
-  select.required = true;
-  select.style.cssText = "width:100%;padding:10px;border-radius:8px;border:1px solid #d1d5db;margin-bottom:10px;";
-  select.innerHTML =
-    `<option value="">— Sélectionnez votre nom de fondateur —</option>` +
-    FONDATEURS.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
-
-  if (existingInput) {
-    existingInput.replaceWith(select);
-  } else {
-    container.prepend(select);
+  const select = document.getElementById("fondateurName");
+  if (select && select.tagName === "SELECT" && select.options.length <= 1) {
+    select.innerHTML =
+      `<option value="">— Sélectionnez votre nom de fondateur —</option>` +
+      FONDATEURS.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
   }
-
-  const pinGroup = document.createElement("div");
-  pinGroup.className = "form-group";
-  pinGroup.innerHTML = `
-    <label for="fondateurPin">Code PIN personnel (4 à 6 chiffres)</label>
-    ${passwordFieldHtml("fondateurPin", "Ex: 1234", 'inputmode="numeric" maxlength="6"')}
-    <small style="color:#6b7280;display:block;margin-top:4px;">PIN par défaut à la 1re connexion : <strong>${DEFAULT_FONDATEUR_PIN}</strong> (modifiable dans <em>Mes cotisations</em>).</small>
-  `;
-  container.appendChild(pinGroup);
 }
 
 function saveDB() {
@@ -427,10 +428,12 @@ document.getElementById("loginForm").addEventListener("submit", (e) => {
     currentUser = { role: "bureau", name: "Bureau EFAM" };
   } else if (loginRole === "fondateur") {
     setupFondateurLoginUI();
-    const name = document.getElementById("fondateurName").value.trim();
+    const selectEl = document.getElementById("fondateurName");
+    const rawName = selectEl ? selectEl.value.trim() : "";
+    const officialName = findOfficialFondateur(rawName);
     const pinEl = document.getElementById("fondateurPin");
     const pin = pinEl ? pinEl.value.trim() : "";
-    if (!name || !FONDATEURS.includes(name)) {
+    if (!officialName) {
       err.textContent = "Veuillez sélectionner votre nom dans la liste des fondateurs.";
       return;
     }
@@ -438,11 +441,11 @@ document.getElementById("loginForm").addEventListener("submit", (e) => {
       err.textContent = "Veuillez saisir votre code PIN personnel.";
       return;
     }
-    if (pin !== getFondateurPin(name)) {
+    if (pin !== getFondateurPin(officialName)) {
       err.textContent = "Code PIN incorrect pour ce fondateur.";
       return;
     }
-    currentUser = { role: "fondateur", name };
+    currentUser = { role: "fondateur", name: officialName };
     if (pinEl) pinEl.value = "";
   } else if (loginRole === "partenaire") {
     const nameEl = document.getElementById("partenaireName");
@@ -657,7 +660,6 @@ function renderLinkOrDash(url, label = "Ouvrir") {
 function renderView() {
   const box = document.getElementById("viewContainer");
 
-  /* ===== PRÉSIDENT ===== */
   if (activeTab === "president") {
     box.innerHTML = requirePoste("president", () => {
       const total = db.joueurs.length;
@@ -689,7 +691,6 @@ function renderView() {
           <div class="kpi-card danger"><div class="kpi-label">Reste à recouvrer</div><div class="kpi-value">${resteCotis.toLocaleString()} F</div></div>
           <div class="kpi-card"><div class="kpi-label">Bilan matchs (V-N-D)</div><div class="kpi-value">${v} - ${n} - ${d}</div></div>
         </div>
-
         <div class="panel">
           <div class="panel-header"><h3>Pilotage rapide des pôles</h3></div>
           <div class="sub-tabs" style="flex-wrap:wrap;gap:8px;">
@@ -700,7 +701,6 @@ function renderView() {
             <button class="nav-btn" type="button" onclick="switchTab('reunions')">Réunions & Docs</button>
           </div>
         </div>
-
         <div class="panel">
           <div class="panel-header"><h3>Alertes automatiques du Président</h3></div>
           <ul class="alert-list">
@@ -714,7 +714,6 @@ function renderView() {
             ${!pendingSg && !pendingDec && !blessesBloques && !presLow.length && !scolLow.length && !extraitKo.length && !docsKo.length ? '<li class="ok">Aucune alerte critique. Tout est au vert.</li>' : ""}
           </ul>
         </div>
-
         <div class="panel">
           <div class="panel-header"><h3>Objectifs de l'année</h3></div>
           <div class="table-wrap"><table>
@@ -733,7 +732,6 @@ function renderView() {
     return;
   }
 
-  /* ===== VP ===== */
   if (activeTab === "vp") {
     box.innerHTML = requirePoste("vp", () => `
       <div class="panel">
@@ -753,7 +751,6 @@ function renderView() {
     return;
   }
 
-  /* ===== SG ===== */
   if (activeTab === "sg") {
     box.innerHTML = requirePoste("sg", () => `
       <div class="panel">
@@ -779,7 +776,6 @@ function renderView() {
     return;
   }
 
-  /* ===== TRÉSORIER ===== */
   if (activeTab === "tresorier") {
     box.innerHTML = requirePoste("tresorier", () => {
       const mvt = db.tresorerieMouvements || [];
@@ -809,7 +805,6 @@ function renderView() {
           <div class="kpi-card green"><div class="kpi-label">Cotisations versées</div><div class="kpi-value">${totalCotisVerse.toLocaleString()} F</div></div>
           <div class="kpi-card gold"><div class="kpi-label">Total apports (Sp.+Dons)</div><div class="kpi-value">${apportsSpDons.toLocaleString()} F</div></div>
         </div>
-
         <div class="panel">
           <div class="panel-header"><h3>Entrées & Sorties de caisse (avec Reçu / Décharge scanné)</h3></div>
           <form class="inline-form" onsubmit="addMouvementTreso(event)">
@@ -835,7 +830,6 @@ function renderView() {
             </tbody>
           </table></div>
         </div>
-
         <div class="panel">
           <div class="panel-header"><h3>Décisions de décaissements</h3></div>
           <form class="inline-form" onsubmit="addDecaissement(event)">
@@ -862,7 +856,6 @@ function renderView() {
             </tbody>
           </table></div>
         </div>
-
         <div class="panel">
           <div class="panel-header"><h3>Fondateurs & Cotisations</h3></div>
           <form class="inline-form" onsubmit="addCotisation(event)">
@@ -875,7 +868,6 @@ function renderView() {
           <div class="table-wrap"><table><thead><tr><th>Fondateur</th><th>Mois</th><th>Promis</th><th>Versé</th><th>Reste</th></tr></thead>
           <tbody>${cotis.map((c) => `<tr><td>${escapeHtml(c.fondateur)}</td><td>${escapeHtml(c.mois)}</td><td>${Number(c.promis).toLocaleString()} F</td><td>${Number(c.verse).toLocaleString()} F</td><td>${(c.promis - c.verse).toLocaleString()} F</td></tr>`).join("")}</tbody></table></div>
         </div>
-
         <div class="panel">
           <div class="panel-header">
             <h3>Sponsors vs Partenaires</h3>
@@ -923,7 +915,6 @@ function renderView() {
     return;
   }
 
-  /* ===== CODES & RESET BASE ===== */
   if (activeTab === "securite") {
     box.innerHTML = `
       <div class="panel">
@@ -955,7 +946,6 @@ function renderView() {
           <div id="secMsg" class="error-msg"></div>
         </form>
       </div>
-
       <div class="panel" style="border:1px solid #fecaca;background:#fef2f2;">
         <div class="panel-header"><h3 style="color:#b91c1c;">Zone critique : Remise à zéro de la base</h3></div>
         <p style="font-size:0.88rem;color:#7f1d1d;margin-bottom:12px;">
@@ -973,32 +963,20 @@ function renderView() {
     return;
   }
 
-  /* ===== ESPACE PRIVÉ PARTENAIRES & SPONSORS ===== */
   if (activeTab === "espace_partenaire") {
     const needle = normalizeText(currentUser.name);
     const mine = (db.sponsors || []).filter((s) => normalizeText(s.nom).includes(needle));
     const donsMine = (db.dons || []).filter((d) => normalizeText(d.donateur).includes(needle));
-
     const totalSponsor = mine.reduce((s, x) => s + Number(x.montant || 0), 0);
     const totalDons = donsMine.reduce((s, x) => s + Number(x.valeur || 0), 0);
     const totalGlobal = totalSponsor + totalDons;
 
     box.innerHTML = `
       <div class="kpi-grid">
-        <div class="kpi-card green">
-          <div class="kpi-label">Total Conventions / Sponsoring</div>
-          <div class="kpi-value">${totalSponsor.toLocaleString()} F</div>
-        </div>
-        <div class="kpi-card gold">
-          <div class="kpi-label">Total Dons matériels (estimés)</div>
-          <div class="kpi-value">${totalDons.toLocaleString()} F</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Cumul total de votre appui</div>
-          <div class="kpi-value">${totalGlobal.toLocaleString()} F</div>
-        </div>
+        <div class="kpi-card green"><div class="kpi-label">Total Conventions / Sponsoring</div><div class="kpi-value">${totalSponsor.toLocaleString()} F</div></div>
+        <div class="kpi-card gold"><div class="kpi-label">Total Dons matériels (estimés)</div><div class="kpi-value">${totalDons.toLocaleString()} F</div></div>
+        <div class="kpi-card"><div class="kpi-label">Cumul total de votre appui</div><div class="kpi-value">${totalGlobal.toLocaleString()} F</div></div>
       </div>
-
       <div class="panel">
         <div class="panel-header"><h3>Espace Partenaire / Sponsor : ${escapeHtml(currentUser.name)}</h3></div>
         <p style="font-size:0.9rem;color:#555;margin-bottom:10px;">
@@ -1018,7 +996,6 @@ function renderView() {
           </tbody>
         </table></div>
       </div>
-
       <div class="panel">
         <div class="panel-header"><h3>Vos dons & appuis matériels</h3></div>
         <div class="table-wrap"><table>
@@ -1070,7 +1047,6 @@ function renderView() {
     return;
   }
 
-  /* ===== FONDATEUR ===== */
   if (activeTab === "apercu_fondateur") {
     const total = db.joueurs.length;
     const blessesEnCours = db.blessures.filter((b) => b.statut !== "Apte");
@@ -1122,7 +1098,6 @@ function renderView() {
     return;
   }
 
-  /* ===== JOUEURS & ACADÉMICIENS ===== */
   if (activeTab === "joueurs" || activeTab === "effectifs") {
     const canEdit = currentUser.role !== "fondateur" && currentUser.role !== "partenaire";
     const blessesEnCours = db.blessures.filter((b) => b.statut !== "Apte");
@@ -1226,7 +1201,6 @@ function renderView() {
     return;
   }
 
-  /* ===== MATCHS ===== */
   if (activeTab === "matchs") {
     const canEdit = currentUser.role !== "fondateur" && currentUser.role !== "partenaire";
     const filteredMatchs = matchResultFilter === "ALL" ? db.matchs : db.matchs.filter((m) => m.resultat === matchResultFilter);
@@ -1390,7 +1364,8 @@ window.updateMyFondateurPin = function (e) {
     return;
   }
   if (!db.fondateurPins) db.fondateurPins = {};
-  db.fondateurPins[currentUser.name] = newPin;
+  const official = findOfficialFondateur(currentUser.name) || currentUser.name;
+  db.fondateurPins[official] = newPin;
   saveDB();
   e.target.reset();
   msg.style.color = "#15803d";
@@ -1720,7 +1695,7 @@ window.addContribution = function (e) {
   db.contributions.unshift({
     date: new Date().toISOString().slice(0, 10),
     auteur: currentUser.name, type: f.get("type"),
-    message: f.get("message"), statut: "En attente"
+    message: String(f.get("message") || "").trim(), statut: "En attente"
   });
   saveDB(); renderView();
 };

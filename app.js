@@ -34,7 +34,7 @@ if (isFirebaseConfigured) {
 }
 
 /* =========================================================
-   2. CODES PAR DÉFAUT (modifiables dans l'onglet Codes)
+   2. CODES PAR DÉFAUT & FONDATEURS
    ========================================================= */
 const DEFAULT_SECURITY = {
   bureauMaster: "EFAM2026",
@@ -53,6 +53,23 @@ const POSTE_LABELS = {
   partenaire: "Partenaire / Sponsor"
 };
 
+const FONDATEURS = [
+  "AKAFFOU Kouadio Franck Alex",
+  "TONAN Herve Bebel",
+  "ASSA née TRAH Nathalie Angele",
+  "ASSAMOI Yapi Hyppolite",
+  "TCHAMAN Reine Marlyse",
+  "ATCHOWO Alloh Yannick Guy Roland",
+  "DOUAYERE Jean-Charles",
+  "TRAORE Moussa",
+  "PANGNI Comoe Regis",
+  "N'DRI Blaise Juvenal Kouadio",
+  "KOUASSI Kouakou Franck",
+  "DIOMANDE YAYA"
+];
+
+const DEFAULT_FONDATEUR_PIN = "1234";
+
 /* =========================================================
    3. ÉTAT & BASE DE DONNÉES
    ========================================================= */
@@ -68,6 +85,7 @@ let editingSponsorIdx = null;
 
 const DEFAULT_DB = {
   security: { ...DEFAULT_SECURITY },
+  fondateurPins: {},
   joueurs: [],
   blessures: [],
   transferts: [],
@@ -87,11 +105,16 @@ const DEFAULT_DB = {
 
 let db = JSON.parse(localStorage.getItem("efam_db_v3")) || DEFAULT_DB;
 db.security = { ...DEFAULT_SECURITY, ...(db.security || {}) };
+if (!db.fondateurPins) db.fondateurPins = {};
 if (!db.tresorerieMouvements) db.tresorerieMouvements = [];
 if (!db.decaissements) db.decaissements = [];
 
 function getCode(key) {
   return (db.security && db.security[key]) || DEFAULT_SECURITY[key];
+}
+
+function getFondateurPin(name) {
+  return (db.fondateurPins && db.fondateurPins[name]) || DEFAULT_FONDATEUR_PIN;
 }
 
 function normalizeText(str) {
@@ -271,6 +294,35 @@ function populatePartenaireSuggestions() {
       .join("");
 }
 
+function setupFondateurLoginUI() {
+  const container = document.getElementById("fondateurLoginFields");
+  if (!container || document.getElementById("fondateurPin")) return;
+
+  const existingInput = document.getElementById("fondateurName");
+  const select = document.createElement("select");
+  select.id = "fondateurName";
+  select.required = true;
+  select.style.cssText = "width:100%;padding:10px;border-radius:8px;border:1px solid #d1d5db;margin-bottom:10px;";
+  select.innerHTML =
+    `<option value="">— Sélectionnez votre nom de fondateur —</option>` +
+    FONDATEURS.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
+
+  if (existingInput) {
+    existingInput.replaceWith(select);
+  } else {
+    container.prepend(select);
+  }
+
+  const pinGroup = document.createElement("div");
+  pinGroup.className = "form-group";
+  pinGroup.innerHTML = `
+    <label for="fondateurPin">Code PIN personnel (4 à 6 chiffres)</label>
+    ${passwordFieldHtml("fondateurPin", "Ex: 1234", 'inputmode="numeric" maxlength="6"')}
+    <small style="color:#6b7280;display:block;margin-top:4px;">PIN par défaut à la 1re connexion : <strong>${DEFAULT_FONDATEUR_PIN}</strong> (modifiable dans <em>Mes cotisations</em>).</small>
+  `;
+  container.appendChild(pinGroup);
+}
+
 function saveDB() {
   localStorage.setItem("efam_db_v3", JSON.stringify(db));
   populatePartenaireSuggestions();
@@ -286,6 +338,7 @@ function saveDB() {
 }
 
 function syncFromCloud() {
+  setupFondateurLoginUI();
   populatePartenaireSuggestions();
   if (!fbDb) return;
   const modeEl = document.getElementById("syncModeLabel");
@@ -298,9 +351,11 @@ function syncFromCloud() {
       if (val && val.payload) {
         db = { ...DEFAULT_DB, ...val.payload };
         db.security = { ...DEFAULT_SECURITY, ...(db.security || {}) };
+        if (!db.fondateurPins) db.fondateurPins = {};
         if (!db.tresorerieMouvements) db.tresorerieMouvements = [];
         if (!db.decaissements) db.decaissements = [];
         localStorage.setItem("efam_db_v3", JSON.stringify(db));
+        setupFondateurLoginUI();
         populatePartenaireSuggestions();
         setSyncText("● Synchronisé Firebase (temps réel)");
         if (currentUser) renderView();
@@ -325,9 +380,11 @@ document.getElementById("forceSyncBtn").addEventListener("click", () => {
       if (val && val.payload) {
         db = { ...DEFAULT_DB, ...val.payload };
         db.security = { ...DEFAULT_SECURITY, ...(db.security || {}) };
+        if (!db.fondateurPins) db.fondateurPins = {};
         if (!db.tresorerieMouvements) db.tresorerieMouvements = [];
         if (!db.decaissements) db.decaissements = [];
         localStorage.setItem("efam_db_v3", JSON.stringify(db));
+        setupFondateurLoginUI();
         populatePartenaireSuggestions();
         setSyncText("● Synchronisé Firebase (manuel)");
         if (currentUser) renderView();
@@ -349,6 +406,7 @@ document.querySelectorAll(".role-tabs button").forEach((btn) => {
     document.getElementById("staffLoginFields").classList.toggle("hidden", loginRole !== "staff");
     const pFields = document.getElementById("partenaireLoginFields");
     if (pFields) pFields.classList.toggle("hidden", loginRole !== "partenaire");
+    if (loginRole === "fondateur") setupFondateurLoginUI();
     if (loginRole === "partenaire") populatePartenaireSuggestions();
     document.getElementById("loginError").textContent = "";
   });
@@ -368,12 +426,24 @@ document.getElementById("loginForm").addEventListener("submit", (e) => {
     }
     currentUser = { role: "bureau", name: "Bureau EFAM" };
   } else if (loginRole === "fondateur") {
+    setupFondateurLoginUI();
     const name = document.getElementById("fondateurName").value.trim();
-    if (!name) {
-      err.textContent = "Veuillez entrer votre nom de fondateur.";
+    const pinEl = document.getElementById("fondateurPin");
+    const pin = pinEl ? pinEl.value.trim() : "";
+    if (!name || !FONDATEURS.includes(name)) {
+      err.textContent = "Veuillez sélectionner votre nom dans la liste des fondateurs.";
+      return;
+    }
+    if (!pin) {
+      err.textContent = "Veuillez saisir votre code PIN personnel.";
+      return;
+    }
+    if (pin !== getFondateurPin(name)) {
+      err.textContent = "Code PIN incorrect pour ce fondateur.";
       return;
     }
     currentUser = { role: "fondateur", name };
+    if (pinEl) pinEl.value = "";
   } else if (loginRole === "partenaire") {
     const nameEl = document.getElementById("partenaireName");
     const codeEl = document.getElementById("partenaireCode");
@@ -412,6 +482,8 @@ document.getElementById("logoutBtn").addEventListener("click", () => {
   editingSponsorIdx = null;
   unlockedPostes.clear();
   document.getElementById("bureauMasterCode").value = "";
+  const pinEl = document.getElementById("fondateurPin");
+  if (pinEl) pinEl.value = "";
   document.getElementById("appShell").classList.add("hidden");
   document.getElementById("loginScreen").classList.remove("hidden");
 });
@@ -1215,6 +1287,21 @@ function renderView() {
         <div class="panel-header"><h3>Mes cotisations (${escapeHtml(currentUser.name)})</h3></div>
         <div class="table-wrap"><table><thead><tr><th>Mois</th><th>Promis</th><th>Versé</th><th>Reste</th></tr></thead>
         <tbody>${mine.length ? mine.map((c) => `<tr><td>${escapeHtml(c.mois)}</td><td>${Number(c.promis).toLocaleString()} F</td><td>${Number(c.verse).toLocaleString()} F</td><td>${(c.promis - c.verse).toLocaleString()} F</td></tr>`).join("") : '<tr><td colspan="4">Aucune cotisation enregistrée à ce nom.</td></tr>'}</tbody></table></div>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><h3>Changer mon code PIN personnel</h3></div>
+        <form onsubmit="updateMyFondateurPin(event)" style="display:grid;gap:10px;max-width:360px;">
+          <div class="form-group">
+            <label>PIN actuel</label>
+            ${passwordFieldHtml("fpin_old", "PIN actuel", 'name="oldPin" inputmode="numeric" required')}
+          </div>
+          <div class="form-group">
+            <label>Nouveau PIN (4 à 6 chiffres)</label>
+            ${passwordFieldHtml("fpin_new", "Nouveau PIN", 'name="newPin" inputmode="numeric" maxlength="6" required')}
+          </div>
+          <button class="btn-primary" type="submit">Enregistrer mon nouveau PIN</button>
+          <div id="fpinMsg" class="error-msg"></div>
+        </form>
       </div>`;
     return;
   }
@@ -1283,6 +1370,32 @@ function renderView() {
 window.setMeetingFilter = function (t) { meetingFilter = t; renderView(); };
 window.setDocCategoryFilter = function (cat) { docCategoryFilter = cat; renderView(); };
 window.setMatchFilter = function (f) { matchResultFilter = f; renderView(); };
+
+window.updateMyFondateurPin = function (e) {
+  e.preventDefault();
+  if (!currentUser || currentUser.role !== "fondateur") return;
+  const f = new FormData(e.target);
+  const oldPin = String(f.get("oldPin") || "").trim();
+  const newPin = String(f.get("newPin") || "").trim();
+  const msg = document.getElementById("fpinMsg");
+
+  if (oldPin !== getFondateurPin(currentUser.name)) {
+    msg.style.color = "#b91c1c";
+    msg.textContent = "PIN actuel incorrect.";
+    return;
+  }
+  if (!/^\d{4,6}$/.test(newPin)) {
+    msg.style.color = "#b91c1c";
+    msg.textContent = "Le nouveau PIN doit contenir entre 4 et 6 chiffres.";
+    return;
+  }
+  if (!db.fondateurPins) db.fondateurPins = {};
+  db.fondateurPins[currentUser.name] = newPin;
+  saveDB();
+  e.target.reset();
+  msg.style.color = "#15803d";
+  msg.textContent = "Votre code PIN personnel a été mis à jour.";
+};
 
 window.editSponsor = function (idx) {
   if (!currentUser || currentUser.role !== "bureau") return;
@@ -1444,8 +1557,10 @@ window.resetDatabase = function (e) {
   if (!confirmed) return;
 
   const keptSecurity = { ...DEFAULT_SECURITY, ...(db.security || {}) };
+  const keptPins = { ...(db.fondateurPins || {}) };
   db = {
     security: keptSecurity,
+    fondateurPins: keptPins,
     joueurs: [],
     blessures: [],
     transferts: [],
@@ -1468,7 +1583,7 @@ window.resetDatabase = function (e) {
   saveDB();
   e.target.reset();
   msg.style.color = "#15803d";
-  msg.textContent = "Base remise à zéro et synchronisée (codes conservés).";
+  msg.textContent = "Base remise à zéro et synchronisée (codes et PIN conservés).";
   renderView();
 };
 

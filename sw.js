@@ -1,4 +1,4 @@
-const CACHE_NAME = 'efam-fc-v3';
+const CACHE_NAME = 'efam-fc-v4';
 const ASSETS = [
   './',
   './index.html',

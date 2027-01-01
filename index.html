@@ -40,7 +40,28 @@
         <div id="fondateurLoginFields" class="hidden">
           <div class="form-group">
             <label for="fondateurName">Votre nom de fondateur</label>
-            <input type="text" id="fondateurName" placeholder="Ex. Kouassi Jean" />
+            <select id="fondateurName" style="width:100%;padding:10px;border-radius:8px;border:1px solid #d1d5db;font-weight:700;">
+              <option value="">— Sélectionnez votre nom de fondateur —</option>
+              <option value="AKAFFOU KOUADIO FRANCK ALEX">AKAFFOU KOUADIO FRANCK ALEX</option>
+              <option value="TONAN HERVE BEBEL">TONAN HERVE BEBEL</option>
+              <option value="ASSA NÉE TRAH NATHALIE ANGELE">ASSA NÉE TRAH NATHALIE ANGELE</option>
+              <option value="ASSAMOI YAPI HYPPOLITE">ASSAMOI YAPI HYPPOLITE</option>
+              <option value="TCHAMAN REINE MARLYSE">TCHAMAN REINE MARLYSE</option>
+              <option value="ATCHOWO ALLOH YANNICK GUY ROLAND">ATCHOWO ALLOH YANNICK GUY ROLAND</option>
+              <option value="DOUAYERE JEAN-CHARLES">DOUAYERE JEAN-CHARLES</option>
+              <option value="TRAORE MOUSSA">TRAORE MOUSSA</option>
+              <option value="PANGNI COMOE REGIS">PANGNI COMOE REGIS</option>
+              <option value="N'DRI BLAISE JUVENAL KOUADIO">N'DRI BLAISE JUVENAL KOUADIO</option>
+              <option value="KOUASSI KOUAKOU FRANCK">KOUASSI KOUAKOU FRANCK</option>
+              <option value="DIOMANDE YAYA">DIOMANDE YAYA</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="fondateurPin">Code PIN personnel (4 à 6 chiffres)</label>
+            <div class="password-wrap">
+              <input type="password" id="fondateurPin" placeholder="Ex. 1234" inputmode="numeric" maxlength="6" autocomplete="current-password" />
+              <button type="button" class="toggle-eye" onclick="togglePwd('fondateurPin', this)" title="Afficher / masquer">👁</button>
+            </div>
           </div>
         </div>
 
